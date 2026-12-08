@@ -22,9 +22,10 @@ Requires Android 11+ (API 30). Tested settings target the Lenovo Idea Tab Pro.
 ## One-time setup on the tablet
 
 **Gemma model (needed for Urdu OCR and the Gemma director)**
-- On Hugging Face, open `google/gemma-3n-E2B-it-litert-preview` (or `E4B` for better quality, larger), accept the Gemma licence, and download the `.task` file (int4). E2B is about 3 GB.
-- Put it in the tablet's Downloads, then in the app tap **Import Gemma .task**. The app copies it into its own storage, so you can delete the download afterwards.
-- Gemma 4 models in `.litertlm` format need the LiteRT-LM runtime, which this first version doesn't include yet.
+- Download Gemma 4 E2B in LiteRT-LM format (about 2.6 GB, Apache 2.0, no login needed):
+  `https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm`
+- In the app tap **Import Gemma model** and pick the downloaded `.litertlm` file. The app copies it into its own storage, so you can delete the download afterwards.
+- Older MediaPipe `.task` files (Gemma 3n preview) are no longer supported.
 
 **Offline voices**
 - Tap **Install voice data**, or go to Settings > Accessibility > Text-to-speech > Google > Install voice data, and install **Urdu**, **Arabic** and **Hindi**.
