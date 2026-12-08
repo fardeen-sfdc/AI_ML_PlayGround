@@ -15,4 +15,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew assembleDebug -PlitertVersion=${{ matrix.v }} --no-daemon -q 2>&1 | grep -E "^e: |Unsupported class|What went wrong" | head -8; ./gradlew assembleDebug -PlitertVersion=${{ matrix.v }} --no-daemon -q
+      - name: Build with this version
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug -PlitertVersion=${{ matrix.v }} --no-daemon -q
