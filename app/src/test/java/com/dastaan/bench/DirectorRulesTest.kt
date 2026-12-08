@@ -1,0 +1,33 @@
+package com.dastaan.bench
+
+import com.dastaan.bench.director.Director
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DirectorRulesTest {
+    private val page = """
+        حج کی استطاعت ہونا
+        یہ سرمایہ گھر والوں کی ضروریات کے علاوہ ہونا چاہئے۔ دکاندار کے لئے اتنا سرمایہ ہو۔
+        عَنِ ابْنِ عَبَّاسٍ قَالَ وَقَّتَ رَسُوْلُ اللّٰهِ لِاَهْلِ الْمَدِيْنَةِ ذَالْحُلَيْفَةِ (بخاری و مسلم)
+        مسئلہ: اگر کوئی شخص حج کرنے کے لئے دوسرے کو مال ہدیہ کرتا ہے تو اس کا قبول کرنا واجب نہیں۔
+    """.trimIndent()
+
+    @Test fun rulesBuildAScript() {
+        val s = Director(null).rules(page)
+        assertEquals("heading", s[0].type)
+        assertEquals("emphasis", s[0].style)
+        assertEquals(2, s.count { it.type == "narration" })
+        val quote = s.first { it.lang == "ar" }
+        assertEquals("reverent_recitation", quote.style)
+        val cite = s.first { it.type == "citation" }
+        assertEquals("بخاری اور مسلم", cite.text)
+        assertTrue(s.any { it.type == "ruling" && it.style == "emphasis" })
+    }
+
+    @Test fun directWithoutModelFallsBackToRules() {
+        val r = Director(null).direct(page)
+        assertEquals("rules", r.source)
+        assertTrue(r.utterances.isNotEmpty())
+    }
+}
