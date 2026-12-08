@@ -41,7 +41,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
     // On-device Gemma (text + vision) via LiteRT-LM, Google's current on-device LLM runtime.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:latest.release")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:${(project.findProperty("litertVersion") as String?) ?: "0.16.1"}")
     // On-device Hindi (Devanagari) OCR, for Hindi books.
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 
