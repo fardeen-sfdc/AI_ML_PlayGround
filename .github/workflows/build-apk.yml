@@ -28,6 +28,7 @@ jobs:
       - name: Unit tests and debug APK
         run: |
           chmod +x gradlew
+          ./gradlew :app:dependencyInsight --dependency kotlinx-coroutines-core --configuration debugRuntimeClasspath --no-daemon | grep -E "kotlinx-coroutines-core|->|litertlm" | head -20 || true
           ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace --no-daemon
       - name: Enable KVM for the emulator
         run: |
