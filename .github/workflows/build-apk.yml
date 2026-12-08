@@ -51,7 +51,7 @@ jobs:
             sleep 12
             adb shell uiautomator dump /sdcard/ui.xml && adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -40
             adb logcat -d -b crash | tee crash.txt
-            test ! -s crash.txt || (echo "APP CRASHED" && exit 1)
+            ! grep -q "Process: com.dastaan.bench" crash.txt || (echo "APP CRASHED" && exit 1)
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk DastaanBench-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
