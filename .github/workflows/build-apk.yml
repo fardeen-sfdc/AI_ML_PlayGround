@@ -1,0 +1,37 @@
+name: Build Dastaan Bench APK
+
+on:
+  push:
+    branches: [dastaan-bench]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace --no-daemon
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk DastaanBench-${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DastaanBench-apk
+          path: DastaanBench-*.apk
+      - name: Publish as a pre-release (easy download on the tablet)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bench-${{ github.run_number }}
+          name: Dastaan Bench build ${{ github.run_number }}
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          files: DastaanBench-*.apk
