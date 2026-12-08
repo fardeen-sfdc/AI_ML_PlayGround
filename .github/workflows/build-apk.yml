@@ -17,6 +17,12 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Show available MediaPipe versions
+        continue-on-error: true
+        run: |
+          for a in tasks-genai tasks-core tasks-vision; do
+            echo "== $a"; curl -s https://dl.google.com/android/maven2/com/google/mediapipe/$a/maven-metadata.xml | grep -o '<version>[^<]*</version>' | tail -6
+          done
       - name: Build debug APK
         run: |
           chmod +x gradlew

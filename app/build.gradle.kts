@@ -41,7 +41,6 @@ dependencies {
 
     // On-device Gemma (text + vision) via MediaPipe LLM Inference. Bump if a newer version exists.
     implementation("com.google.mediapipe:tasks-genai:0.10.25")
-    implementation("com.google.mediapipe:tasks-core:0.10.25") // MPImage / BitmapImageBuilder
     // On-device Hindi (Devanagari) OCR, for Hindi books.
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 }
