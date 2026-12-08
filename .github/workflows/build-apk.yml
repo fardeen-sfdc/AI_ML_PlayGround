@@ -17,6 +17,14 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Show LiteRT-LM versions and their Kotlin stdlib
+        continue-on-error: true
+        run: |
+          B=https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/litertlm-android
+          for v in $(curl -s $B/maven-metadata.xml | grep -o '<version>[^<]*</version>' | sed 's/<[^>]*>//g'); do
+            k=$(curl -s $B/$v/litertlm-android-$v.pom | grep -A1 'kotlin-stdlib' | grep -o '<version>[^<]*' | head -1 | sed 's/<version>//')
+            echo "LITERTLM $v kotlin=$k"
+          done
       - name: Unit tests and debug APK
         run: |
           chmod +x gradlew
