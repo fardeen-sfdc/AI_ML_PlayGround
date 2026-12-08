@@ -33,25 +33,27 @@ class Director(private val gemma: GemmaEngine?) {
         "sad", "joyful", "angry", "fear", "suspense",
     )
 
-    fun direct(text: String): DirectorResult {
+    suspend fun direct(text: String): DirectorResult {
         val engine = gemma
         if (engine == null || !engine.isLoaded) return DirectorResult(rules(text), "rules", true, "")
-        val raw = engine.generate(prompt(text))
+        val g = engine.generate(prompt(text), maxChars = 8000, timeoutMs = 240_000)
+        val raw = g.text
         val parsed = parse(raw)
-        return if (parsed.isNotEmpty()) DirectorResult(parsed, "gemma", true, raw)
-        else DirectorResult(rules(text), "rules (gemma output was not valid JSON)", false, raw)
+        return if (parsed.isNotEmpty()) DirectorResult(parsed, "gemma (${g.stop})", true, raw)
+        else DirectorResult(rules(text), "rules (gemma output not valid JSON, stop=${g.stop})", false, raw)
     }
 
     private fun prompt(text: String) = """
-        You are the director of an Urdu audiobook. First decide the genre (story, religious guidance, poetry, essay).
-        Then split the TEXT into spoken utterances, in order, and return ONLY a JSON array, no other words.
-        Each item: {"type": "heading|narration|ruling|quote|translation|citation|dialogue",
-        "lang": "ur" or "ar" (ar only for Arabic Quran/hadith passages),
-        "text": the words to speak, unchanged except: write ﷺ as صلی اللہ علیہ وسلم and turn citations in brackets into words,
-        "style": one of ${styles.joinToString(", ")},
-        "pause_after_ms": a number between 200 and 1500}.
-        For religious guidance use respectful narration, emphasis for headings and مسئلہ, reverent_recitation for Arabic.
-        For stories pick the emotion of each line.
+        You are directing an Urdu audiobook. Split the TEXT below into spoken lines, in order.
+        Reply with ONLY a JSON array. Each item has these keys:
+        type: heading, narration, ruling, quote, translation, citation or dialogue
+        lang: "ar" for an Arabic Quran or hadith passage, otherwise "ur"
+        text: the exact words (write ﷺ as صلی اللہ علیہ وسلم)
+        style: one of ${styles.joinToString(", ")}
+        pause_after_ms: a number from 200 to 1500
+        Religious guidance: respectful narration, emphasis for headings and مسئلہ, reverent_recitation for Arabic.
+        Example: [{"type":"heading","lang":"ur","text":"حج کی استطاعت ہونا","style":"emphasis","pause_after_ms":900}]
+
         TEXT:
         $text
     """.trimIndent()

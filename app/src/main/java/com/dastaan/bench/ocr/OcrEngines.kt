@@ -17,21 +17,31 @@ interface OcrEngine {
 class GemmaVisionOcr(
     private val gemma: GemmaEngine,
     private val linesPerBand: Int,
+    private val workDir: java.io.File,
     private val imageSide: Int = 1024,
 ) : OcrEngine {
     override val name = "Gemma vision, $linesPerBand lines/band"
 
     var lastBandCount = 0
         private set
+    val lastStops = mutableListOf<String>()
 
     override suspend fun recognize(page: Bitmap): String {
         val text = Layout.cropToText(page)
         val bands = Layout.bands(text, linesPerBand)
         lastBandCount = bands.size
-        return bands.joinToString("\n") { band ->
+        lastStops.clear()
+        workDir.mkdirs()
+        val out = StringBuilder()
+        bands.forEachIndexed { i, band ->
             val img = Layout.fit(Layout.padToSquare(band), imageSide)
-            clean(gemma.generate(PROMPT, img))
+            val f = java.io.File(workDir, "band_$i.png")
+            f.outputStream().use { img.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val g = gemma.generate(PROMPT, f, maxChars = 1500, timeoutMs = 120_000)
+            lastStops += g.stop
+            out.append(clean(g.text)).append('\n')
         }
+        return out.toString().trim()
     }
 
     private fun clean(s: String) = s

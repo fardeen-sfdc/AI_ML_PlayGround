@@ -138,7 +138,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
         val name = ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
             val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (c.moveToFirst() && i >= 0) c.getString(i) else null
-        } ?: "model.task"
+        } ?: "model.litertlm"
         val dest = File(ctx.filesDir, "models/$name").apply { parentFile?.mkdirs() }
         val t0 = SystemClock.elapsedRealtime()
         ctx.contentResolver.openInputStream(uri)!!.use { input ->
@@ -160,13 +160,43 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
             .put("backend", backend).put("load_ms", gemma.lastLoadMs))
     }
 
+    /** Small prompts that show quickly whether the model and backend produce sane output. */
+    fun quickCheck() = job("Model check") {
+        if (!gemma.isLoaded) error("Load the model first")
+        val prompts = listOf(
+            "Reply with only the number: what is 2 + 2?",
+            "Translate this Urdu heading into English, reply with the translation only: حج کی استطاعت ہونا",
+        )
+        for (pr in prompts) {
+            val g = gemma.generate(pr, maxChars = 400, timeoutMs = 90_000)
+            say("Check \"${pr.take(30)}…\" → \"${g.text.take(160)}\" (${g.ms} ms, ${g.stop})")
+            section("model_check").put(JSONObject().put("prompt", pr).put("answer", g.text.take(400))
+                .put("ms", g.ms).put("stop", g.stop))
+        }
+        val uri = bookUri.value
+        val page = pages().firstOrNull()
+        if (uri != null && page != null) {
+            val bmp = renderer.render(uri, page)
+            val band = com.dastaan.bench.ocr.Layout.bands(com.dastaan.bench.ocr.Layout.cropToText(bmp), 2).getOrNull(1)
+            if (band != null) {
+                val img = com.dastaan.bench.ocr.Layout.fit(com.dastaan.bench.ocr.Layout.padToSquare(band), 1024)
+                val f = File(outDir, "check_band_p$page.png")
+                f.outputStream().use { img.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                val g = gemma.generate(com.dastaan.bench.ocr.GemmaVisionOcr.PROMPT, f, maxChars = 800, timeoutMs = 120_000)
+                say("Check image (2 lines of p$page) → \"${g.text.take(200)}\" (${g.ms} ms, ${g.stop})")
+                section("model_check").put(JSONObject().put("prompt", "image: 2 lines of page $page")
+                    .put("answer", g.text.take(800)).put("ms", g.ms).put("stop", g.stop))
+            }
+        }
+    }
+
     fun unloadModel() {
         gemma.close(); modelLoaded.value = false; say("Gemma unloaded")
     }
 
     // ---- Stage 2: OCR ----
 
-    fun runGemmaOcr() = runOcr(GemmaVisionOcr(gemma, linesPerBand.value.toInt()))
+    fun runGemmaOcr() = runOcr(GemmaVisionOcr(gemma, linesPerBand.value.toInt(), File(ctx.cacheDir, "bands")))
     fun runMlKitOcr() = runOcr(MlKitDevanagariOcr())
 
     private fun runOcr(engine: OcrEngine) = job("OCR: ${engine.name}") {
@@ -183,7 +213,11 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
             File(outDir, "ocr_p${page}_${engine.name.take(10).replace(' ', '_')}.txt").writeText(text)
             val entry = JSONObject().put("engine", engine.name).put("page", page).put("ms", ms)
                 .put("chars", text.length)
-            if (engine is GemmaVisionOcr) entry.put("bands", engine.lastBandCount)
+            if (engine is GemmaVisionOcr) {
+                entry.put("bands", engine.lastBandCount).put("stops", JSONArray(engine.lastStops))
+                File(ctx.cacheDir, "bands/band_0.png").takeIf { it.exists() }
+                    ?.copyTo(File(outDir, "band_p${page}_0.png"), overwrite = true)
+            }
             var line = "Page $page: ${ms / 1000.0}s, ${text.length} chars"
             groundTruth(page)?.let { gt ->
                 val cer = UrduText.cer(gt, text)
@@ -299,7 +333,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
 
     fun shareIntent(): Intent {
         saveReport()
-        val files = outDir.listFiles()?.filter { it.isFile && (it.extension in setOf("json", "txt", "wav")) } ?: emptyList()
+        val files = outDir.listFiles()?.filter { it.isFile && (it.extension in setOf("json", "txt", "wav", "png")) } ?: emptyList()
         val uris = ArrayList<Uri>(files.map { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", it) })
         return Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "*/*"

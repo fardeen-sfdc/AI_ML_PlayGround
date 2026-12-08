@@ -87,7 +87,7 @@ fun BenchScreen(vm: BenchViewModel) {
         Step("1 · Book and model") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { pickBook.launch(arrayOf("application/pdf")) }) { Text("Pick book PDF") }
-                OutlinedButton(onClick = { pickModel.launch(arrayOf("*/*")) }, enabled = busy == null) { Text("Import Gemma .task") }
+                OutlinedButton(onClick = { pickModel.launch(arrayOf("*/*")) }, enabled = busy == null) { Text("Import model (.litertlm)") }
             }
             Text("Book: " + (vm.bookUri.value?.let { "${vm.bookPages.value} pages" } ?: "none"))
             Text("Model: " + (vm.modelPath.value?.substringAfterLast('/') ?: "none") +
@@ -98,6 +98,7 @@ fun BenchScreen(vm: BenchViewModel) {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = vm::loadModel, enabled = busy == null && vm.modelPath.value != null) { Text("Load model") }
+                OutlinedButton(onClick = vm::quickCheck, enabled = busy == null && vm.modelLoaded.value) { Text("Quick model check") }
                 OutlinedButton(onClick = vm::unloadModel, enabled = busy == null && vm.modelLoaded.value) { Text("Unload") }
             }
         }

@@ -26,7 +26,7 @@ class DirectorRulesTest {
     }
 
     @Test fun directWithoutModelFallsBackToRules() {
-        val r = Director(null).direct(page)
+        val r = kotlinx.coroutines.runBlocking { Director(null).direct(page) }
         assertEquals("rules", r.source)
         assertTrue(r.utterances.isNotEmpty())
     }

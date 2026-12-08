@@ -40,3 +40,15 @@ class UrduTextTest {
         assertEquals(text.replace(" ", ""), parts.joinToString("").replace(" ", ""))
     }
 }
+
+class DegenerationTest {
+    @Test fun catchesLoops() {
+        val s = "- VC\n- N\n" + "N) ".repeat(80)
+        org.junit.Assert.assertTrue(com.dastaan.bench.llm.Degeneration.isLooping(s))
+    }
+
+    @Test fun normalTextIsNotALoop() {
+        val s = "یہ سرمایہ گھر والوں کی اتنے عرصہ کی ضروریات کے علاوہ ہونا چاہئے۔ دکاندار کے لئے اتنا سرمایہ جس سے وہ واپس آ کر اپنا کام چلا سکے اور کاشتکار کے لئے ہل، بیل یا ٹریکٹر وغیرہ بھی حج کے خرچہ کے علاوہ ہونا چاہئے۔"
+        org.junit.Assert.assertFalse(com.dastaan.bench.llm.Degeneration.isLooping(s))
+    }
+}

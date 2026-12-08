@@ -13,7 +13,7 @@ android {
         minSdk = 30
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1-phase0"
+        versionName = "0.2-phase0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -40,9 +40,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
-    // On-device Gemma (text + vision) via MediaPipe LLM Inference. Bump if a newer version exists.
-    implementation("com.google.mediapipe:tasks-genai:0.10.29")
-    implementation("com.google.mediapipe:tasks-core:0.10.29") // MPImage, BitmapImageBuilder
+    // On-device Gemma (text + vision) via LiteRT-LM, Google's current on-device LLM runtime.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:latest.release")
     // On-device Hindi (Devanagari) OCR, for Hindi books.
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 
