@@ -30,4 +30,13 @@ class DirectorRulesTest {
         assertEquals("rules", r.source)
         assertTrue(r.utterances.isNotEmpty())
     }
+
+    @Test fun parsesGemmaLabels() {
+        val raw = "1|emphasis|900\n2. respectful | 500\n**3|sad|1200**\n9|calm|400\n2|angry|100"
+        val l = Director(null).parseLabels(raw, 3)
+        assertEquals(3, l.size)
+        assertEquals("emphasis" to 900, l[1])
+        assertEquals("respectful" to 500, l[2])   // first label for a line wins
+        assertEquals("sad" to 1200, l[3])
+    }
 }

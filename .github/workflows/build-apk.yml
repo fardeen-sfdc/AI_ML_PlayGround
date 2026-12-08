@@ -82,6 +82,10 @@ jobs:
         with:
           name: test-apks
           path: apks
+      - name: Free disk space for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
+          df -h /
       - name: Download Gemma 4 E2B (.litertlm, Apache 2.0)
         run: |
           curl -L --fail -o gemma-4-E2B-it.litertlm https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
@@ -98,7 +102,7 @@ jobs:
           target: google_apis
           arch: x86_64
           ram-size: 8192M
-          disk-size: 12G
+          disk-size: 8G
           cores: 4
           disable-animations: true
           script: |

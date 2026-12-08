@@ -33,30 +33,52 @@ class Director(private val gemma: GemmaEngine?) {
         "sad", "joyful", "angry", "fear", "suspense",
     )
 
+    /**
+     * The rules split the text into lines (fast, exact words). Gemma only labels each numbered line
+     * with a style and pause, so it never has to retype the Urdu: short output, quick and robust.
+     */
     suspend fun direct(text: String): DirectorResult {
+        val base = rules(text)
         val engine = gemma
-        if (engine == null || !engine.isLoaded) return DirectorResult(rules(text), "rules", true, "")
-        val g = engine.generate(prompt(text), maxChars = 8000, timeoutMs = 240_000)
-        val raw = g.text
-        val parsed = parse(raw)
-        return if (parsed.isNotEmpty()) DirectorResult(parsed, "gemma (${g.stop})", true, raw)
-        else DirectorResult(rules(text), "rules (gemma output not valid JSON, stop=${g.stop})", false, raw)
+        if (engine == null || !engine.isLoaded || base.isEmpty()) return DirectorResult(base, "rules", true, "")
+        val g = engine.generate(labelPrompt(base), maxChars = 40 * base.size + 200, timeoutMs = 240_000)
+        val labels = parseLabels(g.text, base.size)
+        if (labels.isEmpty()) {
+            return DirectorResult(base, "rules (gemma gave no usable labels, stop=${g.stop})", false, g.text)
+        }
+        val merged = base.mapIndexed { i, u ->
+            val l = labels[i + 1] ?: return@mapIndexed u
+            // Arabic passages keep their reverent style; only Urdu lines take Gemma's style.
+            if (u.lang == "ar") u.copy(pauseAfterMs = l.second ?: u.pauseAfterMs)
+            else u.copy(style = l.first, pauseAfterMs = l.second ?: u.pauseAfterMs)
+        }
+        return DirectorResult(merged, "gemma labels ${labels.size}/${base.size} (${g.stop})", true, g.text)
     }
 
-    private fun prompt(text: String) = """
-        You are directing an Urdu audiobook. Split the TEXT below into spoken lines, in order.
-        Reply with ONLY a JSON array. Each item has these keys:
-        type: heading, narration, ruling, quote, translation, citation or dialogue
-        lang: "ar" for an Arabic Quran or hadith passage, otherwise "ur"
-        text: the exact words (write ﷺ as صلی اللہ علیہ وسلم)
-        style: one of ${styles.joinToString(", ")}
-        pause_after_ms: a number from 200 to 1500
-        Religious guidance: respectful narration, emphasis for headings and مسئلہ, reverent_recitation for Arabic.
-        Example: [{"type":"heading","lang":"ur","text":"حج کی استطاعت ہونا","style":"emphasis","pause_after_ms":900}]
+    private fun labelPrompt(lines: List<Utterance>) = buildString {
+        appendLine("You are directing an Urdu audiobook. Choose how each numbered line should be spoken.")
+        appendLine("Styles: ${styles.joinToString(", ")}.")
+        appendLine("Religious guidance: respectful for normal lines, emphasis for headings and lines starting with مسئلہ.")
+        appendLine("Stories: pick the emotion of each line.")
+        appendLine("Reply with one line per number, in the form: number|style|pause_ms (pause 200 to 1500). Nothing else.")
+        appendLine("Example: 1|emphasis|900")
+        appendLine()
+        lines.forEachIndexed { i, u -> appendLine("${i + 1}. ${u.text}") }
+    }
 
-        TEXT:
-        $text
-    """.trimIndent()
+    /** Parses lines like "3|respectful|500" (also tolerates ":" "," "-" and missing pause). */
+    fun parseLabels(raw: String, count: Int): Map<Int, Pair<String, Int?>> {
+        val re = Regex("""(\d+)\s*[.|:,\-]?\s*\|?\s*([a-z_]+)\s*(?:[|:,\-]\s*(\d+))?""")
+        val out = linkedMapOf<Int, Pair<String, Int?>>()
+        for (line in raw.lines()) {
+            val m = re.find(line.trim().lowercase()) ?: continue
+            val n = m.groupValues[1].toIntOrNull() ?: continue
+            val style = m.groupValues[2]
+            if (n !in 1..count || style !in styles || n in out) continue
+            out[n] = style to m.groupValues[3].toIntOrNull()?.coerceIn(150, 2500)
+        }
+        return out
+    }
 
     fun parse(raw: String): List<Utterance> {
         val start = raw.indexOf('[')
