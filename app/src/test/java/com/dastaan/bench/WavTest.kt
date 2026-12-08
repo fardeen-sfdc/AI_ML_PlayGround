@@ -9,7 +9,7 @@ import java.io.File
 
 class WavTest {
     @Test fun roundTrip() {
-        val f = File.createTempFile("t", ".wav")
+        val f = File.createTempFile("wavtest", ".wav")
         val pcm = Pcm(22050, 1, ShortArray(2205) { (it % 200 - 100).toShort() })
         Wav.write(f, pcm)
         val back = Wav.read(f)
