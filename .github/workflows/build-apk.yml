@@ -28,6 +28,9 @@ jobs:
       - name: Unit tests and debug APK
         run: |
           chmod +x gradlew
+          curl -s https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/maven-metadata.xml | grep -o '<version>[^<]*</version>' | tail -8 | tr '\n' ' '; echo
+          V=$(grep -o 'litertlm-android:[^"]*' app/build.gradle.kts | head -1); echo "litertlm line: $V"
+          curl -s https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/litertlm-android/0.16.1/litertlm-android-0.16.1.pom | grep -A3 -i coroutines || true
           ./gradlew :app:dependencyInsight --dependency kotlinx-coroutines-core --configuration debugRuntimeClasspath --no-daemon | grep -E "kotlinx-coroutines-core|->|litertlm" | head -20 || true
           ./gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest --stacktrace --no-daemon
       - name: Enable KVM for the emulator
