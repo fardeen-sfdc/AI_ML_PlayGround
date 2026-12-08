@@ -58,6 +58,12 @@ jobs:
         with:
           name: DastaanBench-apk
           path: DastaanBench-*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Publish as a pre-release (easy download on the tablet)
         uses: softprops/action-gh-release@v2
         with:
@@ -66,3 +72,40 @@ jobs:
           prerelease: true
           target_commitish: ${{ github.sha }}
           files: DastaanBench-*.apk
+
+  model-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-apks
+          path: apks
+      - name: Download Gemma 4 E2B (.litertlm, Apache 2.0)
+        run: |
+          curl -L --fail -o gemma-4-E2B-it.litertlm https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
+          ls -l gemma-4-E2B-it.litertlm
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Gemma through the app's engine on an emulator (CPU)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 8192M
+          disk-size: 12G
+          cores: 4
+          disable-animations: true
+          script: |
+            adb install -r $(find apks -name app-debug.apk)
+            adb install -r $(find apks -name app-debug-androidTest.apk)
+            adb shell mkdir -p /sdcard/Android/data/com.dastaan.bench/files
+            adb push gemma-4-E2B-it.litertlm /sdcard/Android/data/com.dastaan.bench/files/
+            adb shell am instrument -w -r -e class com.dastaan.bench.ModelSmokeTest com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner | tee model.txt
+            adb logcat -d -s DastaanModel:I || true
+            adb logcat -d -b crash | tail -40 || true
