@@ -16,6 +16,15 @@ android {
         versionName = "0.2-phase0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        // One fixed key for every build, so new APKs install over old ones.
+        getByName("debug") {
+            storeFile = file("dastaan-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
     }
