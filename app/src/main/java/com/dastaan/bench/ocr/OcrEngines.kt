@@ -22,6 +22,8 @@ class GemmaVisionOcr(
     /** Read with understanding: each band sees the book title and the text read so far. */
     private val understand: Boolean = false,
     private val title: String = "",
+    /** For tests: read only the first N bands. */
+    private val maxBands: Int = Int.MAX_VALUE,
 ) : OcrEngine {
     override val name = "Gemma vision, $linesPerBand lines/band"
 
@@ -31,7 +33,7 @@ class GemmaVisionOcr(
 
     override suspend fun recognize(page: Bitmap): String {
         val text = Layout.cropToText(page)
-        val bands = Layout.bands(text, linesPerBand)
+        val bands = Layout.bands(text, linesPerBand).take(maxBands)
         lastBandCount = bands.size
         lastStops.clear()
         workDir.mkdirs()
@@ -45,7 +47,12 @@ class GemmaVisionOcr(
             val prompt = if (understand) contextPrompt(title, out.toString()) else PROMPT
             val g = gemma.generate(prompt, f, maxChars = 1500, timeoutMs = 120_000)
             lastStops += g.stop
-            val t = clean(g.text)
+            var t = clean(g.text)
+            if (understand) {
+                // Drop any line the model copied from the context instead of reading the image.
+                val seen = out.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                t = t.lines().filterNot { it.trim() in seen }.joinToString("\n").trim()
+            }
             val heading = linesPerBand == 1 && medianH > 0 && band.height > medianH * 1.35 && t.length < 60
             out.append(if (heading) "# " + t.replace('\n', ' ') else t).append('\n')
         }

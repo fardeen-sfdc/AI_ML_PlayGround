@@ -51,6 +51,24 @@ object UrduText {
         return levenshtein(r, h).toDouble() / r.length
     }
 
+    /** CER of a partial reading against the best-matching stretch of the reference (free start and end). */
+    fun cerPartial(reference: String, hypothesis: String): Double {
+        val r = foldForScoring(reference)
+        val h = foldForScoring(hypothesis)
+        if (h.isEmpty()) return 1.0
+        var prev = IntArray(r.length + 1) { 0 }
+        var cur = IntArray(r.length + 1)
+        for (i in 1..h.length) {
+            cur[0] = i
+            for (j in 1..r.length) {
+                val cost = if (h[i - 1] == r[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            }
+            val t = prev; prev = cur; cur = t
+        }
+        return prev.min().toDouble() / h.length
+    }
+
     /** How many reference words appear (folded) in the hypothesis. */
     fun wordHits(reference: String, hypothesis: String): Pair<Int, Int> {
         val refWords = reference.split(Regex("\\s+")).map { foldForScoring(it) }.filter { it.isNotEmpty() }

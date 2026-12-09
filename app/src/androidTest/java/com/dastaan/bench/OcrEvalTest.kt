@@ -35,15 +35,17 @@ class OcrEvalTest {
         val sweep = arg?.split(',')?.mapNotNull { it.trim().toIntOrNull() } ?: listOf(4, 2, 1)
         for (n in sweep) {
             val understand = InstrumentationRegistry.getArguments().getString("mode") == "understand"
-            val ocr = GemmaVisionOcr(g, n, File(ctx.cacheDir, "bands$n"), understand = understand, title = "حج کے مسائل")
+            val ocr = GemmaVisionOcr(g, n, File(ctx.cacheDir, "bands$n"), understand = understand, title = "حج کے مسائل",
+                maxBands = InstrumentationRegistry.getArguments().getString("bands")?.toIntOrNull() ?: Int.MAX_VALUE)
             val t0 = System.currentTimeMillis()
             val text = ocr.recognize(page)
             val ms = System.currentTimeMillis() - t0
             val cer = UrduText.cer(gt, text)
+            Log.i("DastaanOcr", "partial CER (against the matching stretch) = ${"%.3f".format(UrduText.cerPartial(gt, text))}")
             val (hit, total) = UrduText.wordHits(gt, text)
             Log.i("DastaanOcr", "understand=$understand lines=$n bands=${ocr.lastBandCount} ms=$ms CER=${"%.3f".format(cer)} words=$hit/$total stops=${ocr.lastStops}")
             text.lines().forEach { Log.i("DastaanOcr", "  | $it") }
-            if (n == 2 && !understand) {
+            if (n == 2 && InstrumentationRegistry.getArguments().getString("proof") == "1") {
                 val g2 = g.generate(BookEngine.proofPrompt(text, "حج کے مسائل"), maxChars = text.length * 2 + 300, timeoutMs = 900_000)
                 val r = WordMerge.merge(text, g2.text)
                 val after = r.text
