@@ -19,7 +19,7 @@ jobs:
           python-version: '3.11'
       - run: |
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          pip install transformers huggingface_hub onnxruntime soundfile vocos "numpy<2"
+          pip install transformers huggingface_hub onnxruntime soundfile "numpy<2" "git+https://github.com/langtech-bsc/vocos.git@matcha"
       - run: cd tools/tts_samples && python make.py
       - uses: softprops/action-gh-release@v2
         with:

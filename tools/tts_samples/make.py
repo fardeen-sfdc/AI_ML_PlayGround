@@ -26,7 +26,7 @@ print('MMS sr', sr, 'params', sum(p.numel() for p in mms.parameters()) / 1e6, 'M
 repo = "AhsanTalal/urdu-matcha-tts"
 stoi = json.load(open(hf_hub_download(repo, "vocab.json"), encoding="utf-8"))
 sess = ort.InferenceSession(hf_hub_download(repo, "matcha_tts.onnx"), providers=["CPUExecutionProvider"])
-voc = Vocos.from_pretrained("charactr/vocos-mel-22khz")
+voc = Vocos.from_pretrained("BSC-LT/vocos-mel-22khz")
 parts = []
 for s in S:
     ids = [stoi.get(ch, stoi[" "]) for ch in s]
