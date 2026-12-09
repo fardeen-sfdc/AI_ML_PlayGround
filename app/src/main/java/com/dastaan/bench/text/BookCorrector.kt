@@ -46,8 +46,8 @@ object BookCorrector {
     fun correct(
         text: String,
         bookCounts: Map<String, Int>,
-        isRealWord: (String) -> Boolean,
         minCount: Int = 4,
+        isRealWord: (String) -> Boolean,
     ): Result {
         val frequent = bookCounts.filter { it.value >= minCount && it.key.length >= 3 }
         val fixes = ArrayList<Pair<String, String>>()

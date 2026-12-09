@@ -60,6 +60,7 @@ class PerformanceRenderer(
             val p = ProsodyMap.of(u.style)
             val text = UrduText.expandHonorifics(u.text)
 
+            val matcha = this.matcha
             val pieces = if (matcha != null && !useArabicVoice) UrduText.chunkForTts(text, 220) else UrduText.chunkForTts(text, maxLen)
             for (piece in pieces) {
                 if (matcha != null && !useArabicVoice) {
