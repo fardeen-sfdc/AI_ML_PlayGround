@@ -58,6 +58,8 @@ sealed interface PlayerCommand {
     data class SeekBy(val ms: Long) : PlayerCommand
     data class Speed(val speed: Float) : PlayerCommand
     data class Jump(val page: Int) : PlayerCommand
+    /** Reload the book's playlist (after its pages were re-read). */
+    data object Reload : PlayerCommand
 }
 
 /**
@@ -119,6 +121,8 @@ object BookEngine {
         _production.update { m -> m + (id to f(m[id] ?: Production(id, ready = store.readyPages(id)))) }
 
     val isProducing get() = job?.isActive == true
+
+    fun resetProduction(id: String) = _production.update { it - id }
 
     fun startProducing(bookId: String) {
         if (job?.isActive == true && producing == bookId) return

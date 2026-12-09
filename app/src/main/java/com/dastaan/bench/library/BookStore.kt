@@ -79,6 +79,12 @@ class BookStore(context: Context) {
 
     fun delete(id: String) { dir(id).deleteRecursively() }
 
+    /** Forgets every prepared page (text, script, audio) so the book is read again with current settings. */
+    fun clearPages(id: String) {
+        File(dir(id), "pages").deleteRecursively()
+        vocabFile(id).delete()
+    }
+
     /** Copies the picked PDF into the library and creates the book. */
     fun add(context: Context, uri: Uri, title: String, pageCount: Int, startPage: Int, genre: Genre, headStart: Int): Book {
         val id = UUID.randomUUID().toString().take(8)

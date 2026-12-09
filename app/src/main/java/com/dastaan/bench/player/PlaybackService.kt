@@ -131,6 +131,7 @@ class PlaybackService : MediaSessionService() {
                 else player.seekTo(target.coerceAtMost(if (dur == C.TIME_UNSET) target else dur))
             }
             is PlayerCommand.Speed -> player.playbackParameters = PlaybackParameters(c.speed)
+            PlayerCommand.Reload -> bookId?.let { id -> attach(id, currentPage()) }
             is PlayerCommand.Jump -> {
                 val id = bookId ?: return
                 val idx = queued.indexOf(c.page)

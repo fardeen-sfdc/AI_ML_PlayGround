@@ -139,6 +139,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Re-reads the whole book with the current settings (keeps the listening position). */
+    fun rereadBook(bookId: String) {
+        BookEngine.stopProducing()
+        command(PlayerCommand.Pause)
+        BookEngine.store.clearPages(bookId)
+        BookEngine.resetProduction(bookId)
+        command(PlayerCommand.Reload)
+        open(bookId)
+    }
+
     fun resumeReading(bookId: String) = ProductionService.start(ctx, bookId)
     fun pauseReading() = BookEngine.stopProducing()
 

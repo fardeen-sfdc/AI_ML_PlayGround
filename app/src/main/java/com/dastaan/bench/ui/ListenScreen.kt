@@ -172,6 +172,33 @@ fun ListenScreen(vm: AppViewModel, bookId: String, onBack: () -> Unit) {
                 PageStrip(book.startPage, book.pageCount, currentPage, prod.ready, prod.workingPage) { p ->
                     started = true; vm.command(PlayerCommand.Jump(p))
                 }
+
+                Spacer(Modifier.height(28.dp))
+                SectionLabel("Book")
+                var confirm by remember { mutableStateOf<String?>(null) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GhostButton("Re-read with latest settings", { confirm = "reread" })
+                    GhostButton("Remove from library", { confirm = "remove" })
+                }
+                confirm?.let { what ->
+                    Spacer(Modifier.height(12.dp))
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Text(
+                            if (what == "reread") "Prepared pages will be read again from page ${book.startPage} with the current settings. Your listening position stays."
+                            else "This removes the book and all its prepared audio from the tablet.",
+                            color = DS.TextDim, style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GradientButton(if (what == "reread") "Re-read" else "Remove", {
+                                confirm = null
+                                if (what == "reread") vm.rereadBook(bookId) else { vm.command(PlayerCommand.Pause); vm.deleteBook(bookId); onBack() }
+                            })
+                            GhostButton("Cancel", { confirm = null })
+                        }
+                    }
+                }
+                Spacer(Modifier.height(40.dp))
             }
         }
     }
