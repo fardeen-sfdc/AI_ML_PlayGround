@@ -3,6 +3,7 @@ name: Build Dastaan Bench APK
 on:
   push:
     branches: [dastaan-bench]
+    paths-ignore: ['tools/**', '.github/workflows/utrnet-eval.yml']
 
 permissions:
   contents: write

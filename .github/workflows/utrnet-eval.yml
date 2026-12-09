@@ -1,0 +1,39 @@
+name: UTRNet OCR eval
+
+on:
+  push:
+    branches: [dastaan-bench]
+    paths: ['tools/utrnet_eval/**', '.github/workflows/utrnet-eval.yml']
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Get UTRNet code and weights (CC BY-NC 4.0, IIT Delhi)
+        run: |
+          git clone --depth 1 https://github.com/abdur75648/End-To-End-Urdu-OCR-WebApp utr
+          cd utr
+          for f in best_norm_ED.pth yolov8m_UrduDoc.pt; do
+            curl -L --fail -o $f https://huggingface.co/spaces/abdur75648/UrduOCR-UTRNet/resolve/main/$f
+          done
+          ls -l
+      - name: Install
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2 torchvision==0.17.2
+          pip install ultralytics==8.1.8 "numpy<2" pillow onnx
+      - name: Score page 7
+        run: |
+          cp tools/utrnet_eval/eval.py utr/
+          cd utr
+          python eval.py ../app/src/androidTest/assets/page_007.png ../app/src/main/assets/gt/page_007.txt 2>&1 | tee ../utrnet_eval.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: utrnet-eval
+          path: utrnet_eval.txt
