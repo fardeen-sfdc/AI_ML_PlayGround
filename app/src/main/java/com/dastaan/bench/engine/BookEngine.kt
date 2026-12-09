@@ -178,9 +178,9 @@ object BookEngine {
                 var text = vocab.correct(ocr).first
                 if (proofread && text.isNotBlank()) {
                     update(bookId) { it.copy(stage = "Proof-reading page $next") }
-                    val g = gemma.generate(proofPrompt(text), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
-                    val r = com.dastaan.bench.text.ProofCheck.verify(text, g.text)
-                    if (r.accepted) text = r.text
+                    val g = gemma.generate(proofPrompt(text, book.title), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
+                    // Each corrected word is judged on its own: kept if it still looks like the printed word.
+                    if (g.text.isNotBlank()) text = com.dastaan.bench.text.WordMerge.merge(text, g.text).text
                 }
                 vocab.learn(text)
                 store.vocabFile(bookId).writeText(vocab.toJson())
@@ -224,12 +224,17 @@ object BookEngine {
         runCatching { com.dastaan.bench.text.BookVocabulary.fromJson(store.vocabFile(bookId).readText()) }
             .getOrElse { com.dastaan.bench.text.BookVocabulary() }
 
-    fun proofPrompt(text: String) = """
-        This Urdu text was read from a printed book page by OCR. Proof-read it:
-        - fix only obvious OCR misspellings (one or two wrong letters),
+    fun proofPrompt(text: String, title: String = "") = """
+        You are an expert Urdu proof-reader. The text below was read by OCR from a printed page of an Urdu book${if (title.isNotBlank()) " titled \"$title\"" else ""}.
+        OCR often misreads letters, so some words are wrong: a letter or dot is wrong (حج read as نج or جج),
+        two words are joined (جو لوگ read as جلولگ), or one word is broken in two.
+        Read each sentence, understand what it is saying, and replace every wrong word with the word the
+        author must have printed there, so that the sentence makes sense.
+        Rules:
+        - keep the same lines, in the same order, with the same words where they are already right,
+        - do not add new sentences, do not explain, do not rephrase or simplify, do not translate,
         - add Urdu punctuation where sentences end (۔) and where a reader would pause (،),
-        - keep every word, in the same order; do not add, remove, translate or rephrase anything,
-        - keep Arabic passages exactly as they are.
+        - keep Arabic passages (Quran verses, duas) exactly as they are.
         Reply with the corrected text only.
 
         $text

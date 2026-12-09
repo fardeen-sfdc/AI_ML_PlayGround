@@ -6,7 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dastaan.bench.director.Director
 import com.dastaan.bench.engine.BookEngine
-import com.dastaan.bench.text.ProofCheck
+import com.dastaan.bench.text.WordMerge
 import com.dastaan.bench.llm.GemmaEngine
 import com.dastaan.bench.ocr.GemmaVisionOcr
 import com.dastaan.bench.text.TextAssembly
@@ -43,10 +43,10 @@ class OcrEvalTest {
             Log.i("DastaanOcr", "lines=$n bands=${ocr.lastBandCount} ms=$ms CER=${"%.3f".format(cer)} words=$hit/$total stops=${ocr.lastStops}")
             text.lines().forEach { Log.i("DastaanOcr", "  | $it") }
             if (n == 2) {
-                val g2 = g.generate(BookEngine.proofPrompt(text), maxChars = text.length * 2 + 300, timeoutMs = 900_000)
-                val r = ProofCheck.verify(text, g2.text)
-                val after = if (r.accepted) r.text else text
-                Log.i("DastaanOcr", "proofread ms=${g2.ms} stop=${g2.stop} accepted=${r.accepted} changed=${r.changedWords} reason=${r.reason} CER ${"%.3f".format(cer)} -> ${"%.3f".format(UrduText.cer(gt, after))}")
+                val g2 = g.generate(BookEngine.proofPrompt(text, "حج کے مسائل"), maxChars = text.length * 2 + 300, timeoutMs = 900_000)
+                val r = WordMerge.merge(text, g2.text)
+                val after = r.text
+                Log.i("DastaanOcr", "proofread ms=${g2.ms} stop=${g2.stop} changed=${r.changed} rejected=${r.rejected} CER ${"%.3f".format(cer)} -> ${"%.3f".format(UrduText.cer(gt, after))}")
                 g2.text.lines().forEach { Log.i("DastaanOcr", "  P| $it") }
                 Director(null).rules(after).forEach { Log.i("DastaanOcr", "  > [${it.type}/${it.pauseAfterMs}] ${it.text}") }
             }
