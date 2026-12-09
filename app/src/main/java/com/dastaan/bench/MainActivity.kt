@@ -125,12 +125,18 @@ fun BenchScreen(vm: BenchViewModel) {
             Slider(value = vm.linesPerBand.value, onValueChange = { vm.linesPerBand.value = it }, valueRange = 1f..12f, steps = 10)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = vm::runGemmaOcr, enabled = busy == null) { Text("Urdu OCR (Gemma)") }
+                OutlinedButton(onClick = vm::runOcrSweep, enabled = busy == null) { Text("Compare 4/2/1 lines") }
                 OutlinedButton(onClick = vm::runMlKitOcr, enabled = busy == null) { Text("Hindi OCR (ML Kit)") }
             }
             Rtl(vm.ocrText.value)
         }
 
         Step("3 · Director (performance script)") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.dastaan.bench.director.Genre.entries.forEach { g ->
+                    FilterChip(selected = vm.genre.value == g, onClick = { vm.genre.value = g }, label = { Text(g.label) })
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.runDirector(true) }, enabled = busy == null) { Text("Direct with Gemma") }
                 OutlinedButton(onClick = { vm.runDirector(false) }, enabled = busy == null) { Text("Direct with rules") }

@@ -57,6 +57,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
     val pagesText = mutableStateOf("7,14")
     val linesPerBand = mutableStateOf(4f)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
+    val genre = mutableStateOf(com.dastaan.bench.director.Genre.GUIDE)
     val busy = mutableStateOf<String?>(null)
     val log = mutableStateListOf<String>()
     val ocrText = mutableStateOf("")
@@ -209,7 +210,14 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
     fun runGemmaOcr() = runOcr(GemmaVisionOcr(gemma, linesPerBand.value.toInt(), File(ctx.cacheDir, "bands")))
     fun runMlKitOcr() = runOcr(MlKitDevanagariOcr())
 
-    private fun runOcr(engine: OcrEngine) = job("OCR: ${engine.name}") {
+    /** Runs Gemma OCR at 4, 2 and 1 lines per band, so the accuracy of each shows in one go. */
+    fun runOcrSweep() = job("OCR sweep 4/2/1 lines") {
+        for (n in listOf(4, 2, 1)) ocrPages(GemmaVisionOcr(gemma, n, File(ctx.cacheDir, "bands")))
+    }
+
+    private fun runOcr(engine: OcrEngine) = job("OCR: ${engine.name}") { ocrPages(engine) }
+
+    private suspend fun ocrPages(engine: OcrEngine) {
         val uri = bookUri.value ?: error("Pick a book PDF first")
         if (engine is GemmaVisionOcr && !gemma.isLoaded) error("Load the Gemma model first")
         val all = StringBuilder()
@@ -220,7 +228,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
             val ms = SystemClock.elapsedRealtime() - t0
             bmp.recycle()
             ocrByPage[page] = text
-            File(outDir, "ocr_p${page}_${engine.name.take(10).replace(' ', '_')}.txt").writeText(text)
+            File(outDir, "ocr_p${page}_${engine.name.replace(Regex("[^A-Za-z0-9]+"), "_")}.txt").writeText(text)
             val entry = JSONObject().put("engine", engine.name).put("page", page).put("ms", ms)
                 .put("chars", text.length)
             if (engine is GemmaVisionOcr) {
@@ -246,7 +254,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
 
     fun runDirector(useGemma: Boolean) = job(if (useGemma) "Director (Gemma)" else "Director (rules)") {
         if (useGemma && !gemma.isLoaded) error("Load the Gemma model first")
-        val director = Director(if (useGemma) gemma else null)
+        val director = Director(if (useGemma) gemma else null, genre.value)
         val sources = if (ocrByPage.isNotEmpty()) ocrByPage.toMap()
         else pages().mapNotNull { p -> groundTruth(p)?.let { p to it } }.toMap()
         if (sources.isEmpty()) error("Run OCR first (or use a page that has a reference transcription, e.g. 7)")

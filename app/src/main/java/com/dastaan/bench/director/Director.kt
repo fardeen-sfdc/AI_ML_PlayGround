@@ -26,7 +26,16 @@ data class DirectorResult(
 )
 
 /** Stage 4: turns page text into a performance script. */
-class Director(private val gemma: GemmaEngine?) {
+enum class Genre(val label: String) { GUIDE("Religious guide / non-fiction"), STORY("Story / drama") }
+
+class Director(private val gemma: GemmaEngine?, private val genre: Genre = Genre.GUIDE) {
+
+    /** Styles Gemma may choose for Urdu lines. A guide never gets dramatic emotions. */
+    val allowed: List<String> get() = when (genre) {
+        Genre.GUIDE -> listOf("respectful", "calm", "emphasis", "quiet_aside")
+        Genre.STORY -> styles.filter { it != "reverent_recitation" }
+    }
+
 
     val styles = listOf(
         "calm", "respectful", "reverent_recitation", "emphasis", "quiet_aside",
@@ -60,16 +69,16 @@ class Director(private val gemma: GemmaEngine?) {
     fun applyLabel(u: Utterance, style: String, pause: Int?): Utterance {
         val p = pause ?: u.pauseAfterMs
         if (u.lang == "ar") return u.copy(pauseAfterMs = p)
-        var s = if (style == "reverent_recitation") "respectful" else style
+        var s = if (style == "reverent_recitation" || style !in allowed) "respectful" else style
         if (u.type in setOf("heading", "ruling") && s in setOf("calm", "respectful", "quiet_aside")) s = "emphasis"
         return u.copy(style = s, pauseAfterMs = p)
     }
 
     private fun labelPrompt(lines: List<Utterance>) = buildString {
         appendLine("You are directing an Urdu audiobook. Choose how each numbered line should be spoken.")
-        appendLine("Styles: ${styles.joinToString(", ")}.")
-        appendLine("Religious guidance: respectful for normal lines, emphasis for headings and lines starting with مسئلہ.")
-        appendLine("Stories: pick the emotion of each line.")
+        appendLine("Styles you may use: ${allowed.joinToString(", ")}.")
+        if (genre == Genre.GUIDE) appendLine("This is religious guidance: respectful for normal lines, emphasis for headings and lines starting with مسئلہ, quiet_aside for references.")
+        else appendLine("This is a story: pick the emotion of each line from the text.")
         appendLine("Reply with one line per number, in the form: number|style|pause_ms (pause 200 to 1500). Nothing else.")
         appendLine("Example: 1|emphasis|900")
         appendLine()
@@ -115,7 +124,7 @@ class Director(private val gemma: GemmaEngine?) {
     /** Rule-based fallback, also the baseline to compare Gemma against. */
     fun rules(text: String): List<Utterance> {
         val out = mutableListOf<Utterance>()
-        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = com.dastaan.bench.text.TextAssembly.assemble(text).lines().map { it.trim() }.filter { it.isNotEmpty() }
         val citation = Regex("\\(([^)]{2,40})\\)\\s*$")
         for (line in lines) {
             if (UrduText.isArabicPassage(line)) {
@@ -126,6 +135,9 @@ class Director(private val gemma: GemmaEngine?) {
                 continue
             }
             val isRuling = line.startsWith("مسئلہ") || line.startsWith("مسئلة")
+            if (com.dastaan.bench.text.TextAssembly.isHeadingMark(line)) {
+                out += Utterance("heading", "ur", line.removePrefix("# ").trim(), "emphasis", 1000); continue
+            }
             val isHeading = line.length < 40 && !line.contains('۔')
             if (isHeading) {
                 out += Utterance("heading", "ur", line, "emphasis", 900); continue

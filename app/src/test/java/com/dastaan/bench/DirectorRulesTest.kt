@@ -47,7 +47,9 @@ class DirectorRulesTest {
         assertEquals("emphasis", d.applyLabel(heading, "calm", 800).style)
         val line = heading.copy(type = "narration")
         assertEquals("respectful", d.applyLabel(line, "reverent_recitation", null).style)
-        assertEquals("sad", d.applyLabel(line, "sad", null).style)
+        assertEquals("respectful", d.applyLabel(line, "sad", null).style)   // guide: no drama
+        val story = Director(null, com.dastaan.bench.director.Genre.STORY)
+        assertEquals("sad", story.applyLabel(line, "sad", null).style)
         val arabic = heading.copy(type = "quote", lang = "ar", style = "reverent_recitation")
         assertEquals("reverent_recitation", d.applyLabel(arabic, "joyful", 500).style)
     }

@@ -33,13 +33,17 @@ class GemmaVisionOcr(
         lastStops.clear()
         workDir.mkdirs()
         val out = StringBuilder()
+        // With one line per band, taller lines are headings (bigger print): mark them for the Director.
+        val medianH = bands.map { it.height }.sorted().getOrElse(bands.size / 2) { 0 }
         bands.forEachIndexed { i, band ->
             val img = Layout.fit(Layout.padToSquare(band), imageSide)
             val f = java.io.File(workDir, "band_$i.png")
             f.outputStream().use { img.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val g = gemma.generate(PROMPT, f, maxChars = 1500, timeoutMs = 120_000)
             lastStops += g.stop
-            out.append(clean(g.text)).append('\n')
+            val t = clean(g.text)
+            val heading = linesPerBand == 1 && medianH > 0 && band.height > medianH * 1.35 && t.length < 60
+            out.append(if (heading) "# " + t.replace('\n', ' ') else t).append('\n')
         }
         return out.toString().trim()
     }
