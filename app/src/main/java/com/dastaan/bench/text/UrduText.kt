@@ -60,13 +60,36 @@ object UrduText {
 
     private const val URDU_ONLY = "ٹڈڑںےھہیگچپژکۓۃ"
 
-    /** True when a line looks like vowelled Arabic (Quran/hadith) rather than Urdu. */
+    // Letter forms used by Arabic but not by Urdu spelling (Arabic yeh, kaf, heh, teh marbuta, alef maksura).
+    private const val ARABIC_ONLY = "يكهةى"
+
+    /**
+     * True when a line is Arabic (Quran/hadith) rather than Urdu: either heavily vowelled, or written with
+     * Arabic letter forms and no Urdu-only letters (catches unvowelled hadith too).
+     */
     fun isArabicPassage(line: String): Boolean {
         val letters = line.count { it in 'ؠ'..'ي' || it in 'ٮ'..'ۓ' }
         if (letters < 8) return false
         val marks = line.count { it in 'ً'..'ْ' || it == 'ٰ' }
         val urdu = line.count { it in URDU_ONLY }
-        return marks.toDouble() / letters > 0.25 && urdu.toDouble() / letters < 0.08
+        val arabic = line.count { it in ARABIC_ONLY }
+        val vowelled = marks.toDouble() / letters > 0.25 && urdu.toDouble() / letters < 0.08
+        val arabicForms = arabic >= 3 && arabic > urdu * 3
+        return vowelled || arabicForms
+    }
+
+    private val listMarker = Regex("^\\s*[ivxIVX]+\\s*[-–)]")
+    private val foreignScript = Regex("[\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\u3040-\\u30FF]")
+    private val latinRun = Regex("[A-Za-z]+")
+
+    /**
+     * Removes characters from other scripts that a vision model sometimes mixes into Urdu words
+     * (e.g. Chinese or Latin letters inside a word). Roman-numeral list markers at a line start are kept.
+     */
+    fun cleanScript(text: String): String = text.lines().joinToString("\n") { line ->
+        val marker = listMarker.find(line)?.value ?: ""
+        val rest = line.substring(marker.length)
+        marker + rest.replace(foreignScript, "").replace(latinRun, "")
     }
 
     private val honorifics = linkedMapOf(
