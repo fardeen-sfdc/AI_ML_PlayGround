@@ -81,16 +81,16 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 GlassCard(Modifier.fillMaxWidth()) {
                     SectionLabel("Accuracy")
-                    Text("Proof-read each page with Gemma", style = MaterialTheme.typography.titleMedium)
+                    Text("Extra proof-reading pass", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Fixes small spelling slips and adds punctuation so the voice breathes naturally. " +
-                            "Any change that adds, drops or rewrites words is thrown away. Adds about 15–25 s per page.",
+                        "Gemma already reads each page with understanding: it follows the sentences, picks the word " +
+                            "that makes sense and punctuates as it reads. This optional second look adds about 15–25 s per page.",
                         color = DS.TextDim, style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(12.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Pill("On", vm.proofread.value, { vm.setProofread(true) })
-                        Pill("Off (faster)", !vm.proofread.value, { vm.setProofread(false) })
+                        Pill("Off (recommended)", !vm.proofread.value, { vm.setProofread(false) })
                     }
                 }
 

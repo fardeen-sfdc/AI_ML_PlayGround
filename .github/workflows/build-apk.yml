@@ -168,7 +168,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { model: E4B, lines: '2' }
+          - { model: E4B, lines: '2', mode: understand }
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -202,6 +202,6 @@ jobs:
             adb install -r $(find apks -name app-debug-androidTest.apk)
             adb shell mkdir -p /sdcard/Android/data/com.dastaan.bench/files
             adb push model.litertlm /sdcard/Android/data/com.dastaan.bench/files/gemma-4-${{ matrix.model }}-it.litertlm
-            adb shell am instrument -w -r -e class com.dastaan.bench.OcrEvalTest -e lines ${{ matrix.lines }} com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner | tee ocr.txt
+            adb shell am instrument -w -r -e class com.dastaan.bench.OcrEvalTest -e lines ${{ matrix.lines }} -e mode ${{ matrix.mode }} com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner | tee ocr.txt
             adb logcat -d -s DastaanOcr:I || true
             adb logcat -d -b crash | tail -30 || true

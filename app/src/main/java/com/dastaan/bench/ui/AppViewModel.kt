@@ -39,7 +39,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val urduVoice = mutableStateOf<String?>(null)
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
-    val proofread = mutableStateOf(true)
+    val proofread = mutableStateOf(false)
     private var controller: MediaController? = null
 
     init {

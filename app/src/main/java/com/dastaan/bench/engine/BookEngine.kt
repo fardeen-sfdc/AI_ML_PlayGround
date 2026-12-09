@@ -107,8 +107,8 @@ object BookEngine {
         set(v) { prefs.edit().putString("arabicVoice", v).apply() }
     /** Gemma proof-reads each page (spelling + punctuation only; any rewrite is rejected). */
     var proofread: Boolean
-        get() = prefs.getBoolean("proofread", true)
-        set(v) { prefs.edit().putBoolean("proofread", v).apply() }
+        get() = prefs.getBoolean("proofread_extra", false)
+        set(v) { prefs.edit().putBoolean("proofread_extra", v).apply() }
 
     var arabicMode: ArabicMode
         get() = runCatching { ArabicMode.valueOf(prefs.getString("arabicMode", "ARABIC_VOICE")!!) }.getOrDefault(ArabicMode.ARABIC_VOICE)
@@ -170,7 +170,8 @@ object BookEngine {
 
                 update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
                 val bmp = renderer.render(pdf, next)
-                val ocr = GemmaVisionOcr(gemma, 2, File(app.cacheDir, "bands")).recognize(bmp)
+                // Gemma reads with understanding from the start: context, meaning and punctuation in one go.
+                val ocr = GemmaVisionOcr(gemma, 2, File(app.cacheDir, "bands"), understand = true, title = book.title).recognize(bmp)
                 bmp.recycle()
 
                 // Fix rare look-alikes of the book's frequent words, then let Gemma proof-read.

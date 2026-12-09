@@ -34,15 +34,16 @@ class OcrEvalTest {
         val arg = InstrumentationRegistry.getArguments().getString("lines")
         val sweep = arg?.split(',')?.mapNotNull { it.trim().toIntOrNull() } ?: listOf(4, 2, 1)
         for (n in sweep) {
-            val ocr = GemmaVisionOcr(g, n, File(ctx.cacheDir, "bands$n"))
+            val understand = InstrumentationRegistry.getArguments().getString("mode") == "understand"
+            val ocr = GemmaVisionOcr(g, n, File(ctx.cacheDir, "bands$n"), understand = understand, title = "حج کے مسائل")
             val t0 = System.currentTimeMillis()
             val text = ocr.recognize(page)
             val ms = System.currentTimeMillis() - t0
             val cer = UrduText.cer(gt, text)
             val (hit, total) = UrduText.wordHits(gt, text)
-            Log.i("DastaanOcr", "lines=$n bands=${ocr.lastBandCount} ms=$ms CER=${"%.3f".format(cer)} words=$hit/$total stops=${ocr.lastStops}")
+            Log.i("DastaanOcr", "understand=$understand lines=$n bands=${ocr.lastBandCount} ms=$ms CER=${"%.3f".format(cer)} words=$hit/$total stops=${ocr.lastStops}")
             text.lines().forEach { Log.i("DastaanOcr", "  | $it") }
-            if (n == 2) {
+            if (n == 2 && !understand) {
                 val g2 = g.generate(BookEngine.proofPrompt(text, "حج کے مسائل"), maxChars = text.length * 2 + 300, timeoutMs = 900_000)
                 val r = WordMerge.merge(text, g2.text)
                 val after = r.text
