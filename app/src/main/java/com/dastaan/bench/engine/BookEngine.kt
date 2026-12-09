@@ -73,6 +73,7 @@ object BookEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val gemma: GemmaEngine by lazy { GemmaEngine(app) }
+    val ocrEngine: com.dastaan.bench.ocr.UtrnetOcr by lazy { com.dastaan.bench.ocr.UtrnetOcr(app) }
     val tts: SystemTts by lazy { SystemTts(app) }
 
     private val _production = MutableStateFlow<Map<String, Production>>(emptyMap())
@@ -145,11 +146,15 @@ object BookEngine {
         val book = store.get(bookId) ?: return
         update(bookId) { it.copy(running = true, error = null, stage = "Starting") }
         try {
-            if (!gemma.isLoaded) {
-                val path = modelPath ?: error("No Gemma model yet. Open Setup and import one.")
+            // Gemma is optional now: it only labels emotions in stories (and the optional extra proof-read).
+            val wantGemma = modelPath != null && (book.genre == Genre.STORY || proofread)
+            if (wantGemma && !gemma.isLoaded) {
                 update(bookId) { it.copy(stage = "Loading Gemma") }
-                runCatching { gemma.load(path, useGpu = true) }.getOrElse { gemma.load(path, useGpu = false) }
+                runCatching { gemma.load(modelPath!!, useGpu = true) }
+                    .recoverCatching { gemma.load(modelPath!!, useGpu = false) }
             }
+            update(bookId) { it.copy(stage = "Loading the Urdu reader") }
+            ocrEngine.load()
             if (!tts.awaitReady()) error("Text-to-speech engine did not start")
             val urdu = pickVoice(tts.voices(setOf("ur")), urduVoiceName)
             val arabic = pickVoice(tts.voices(setOf("ar")), arabicVoiceName)
@@ -170,14 +175,15 @@ object BookEngine {
 
                 update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
                 val bmp = renderer.render(pdf, next)
-                // Gemma reads with understanding from the start: context, meaning and punctuation in one go.
-                val ocr = GemmaVisionOcr(gemma, 2, File(app.cacheDir, "bands"), understand = true, title = book.title).recognize(bmp)
+                // UTRNet (built for printed Nastaliq) finds and reads every line.
+                val ocr = ocrEngine.recognize(bmp)
                 bmp.recycle()
 
-                // Fix rare look-alikes of the book's frequent words, then let Gemma proof-read.
+                // Separate words the reader ran together, using common words and the book's own words.
                 val vocab = loadVocab(bookId)
-                var text = vocab.correct(ocr).first
-                if (proofread && text.isNotBlank()) {
+                val bookWords = vocab.snapshot.filter { it.value >= 2 && it.key.length >= 3 }.keys
+                var text = com.dastaan.bench.text.WordSplit.split(ocr, bookWords)
+                if (proofread && gemma.isLoaded && text.isNotBlank()) {
                     update(bookId) { it.copy(stage = "Proof-reading page $next") }
                     val g = gemma.generate(proofPrompt(text, book.title), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
                     // Each corrected word is judged on its own: kept if it still looks like the printed word.
@@ -187,7 +193,7 @@ object BookEngine {
                 store.vocabFile(bookId).writeText(vocab.toJson())
 
                 update(bookId) { it.copy(stage = "Directing page $next") }
-                val director = Director(if (book.genre == Genre.STORY) gemma else null, book.genre)
+                val director = Director(if (book.genre == Genre.STORY && gemma.isLoaded) gemma else null, book.genre)
                 val script = director.direct(text).utterances
 
                 update(bookId) { it.copy(stage = "Voicing page $next") }

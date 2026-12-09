@@ -79,23 +79,6 @@ fun LibraryScreen(vm: AppViewModel, onOpen: (String) -> Unit, onAdd: () -> Unit,
                 }
             }
 
-            if (vm.modelName.value == null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    GlassCard {
-                        StatusBadge("One-time setup", DS.Amber)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Bring the reader onto your tablet", style = MaterialTheme.typography.headlineSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Import the Gemma model once. After that, every book is read and voiced right here, fully offline.",
-                            color = DS.TextDim, style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        GradientButton("Set up the reader", onSetup)
-                    }
-                }
-            }
-
             if (vm.books.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) { EmptyLibrary(onAdd) }
             } else {

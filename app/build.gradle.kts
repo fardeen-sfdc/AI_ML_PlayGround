@@ -35,6 +35,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     packaging { jniLibs { useLegacyPackaging = true } }
+    androidResources { noCompress += "onnx" }
 }
 
 dependencies {
@@ -57,6 +58,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.1")
     // On-device Hindi (Devanagari) OCR, for Hindi books.
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

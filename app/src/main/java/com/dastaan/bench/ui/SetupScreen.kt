@@ -56,14 +56,24 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
 
                 GlassCard(Modifier.fillMaxWidth()) {
-                    SectionLabel("Reader model")
+                    SectionLabel("Urdu reader")
+                    StatusBadge("Built in · UTRNet", DS.Mint)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Pages are read by UTRNet, a model made for printed Nastaliq (IIT Delhi, ICDAR 2023, CC BY-NC 4.0). Nothing to download.",
+                        color = DS.TextDim, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    SectionLabel("Story director (optional)")
                     if (vm.modelName.value != null) StatusBadge("Installed · ${vm.modelName.value}", DS.Mint)
                     else StatusBadge("Not installed", DS.Amber)
                     Spacer(Modifier.height(12.dp))
-                    Text("Gemma 4 E4B reads Nastaliq best (about 96% on our tests).", style = MaterialTheme.typography.titleMedium)
+                    Text("Gemma adds emotion labels to stories.", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Download gemma-4-E4B-it.litertlm once (about 3.5 GB) from huggingface.co/litert-community/gemma-4-E4B-it-litert-lm, then import it here.",
+                        "Not needed for reading. Religious and guide books use built-in pauses and tone. For stories, import gemma-4-E4B-it.litertlm (about 3.5 GB) from huggingface.co/litert-community.",
                         color = DS.TextDim, style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(16.dp))

@@ -31,6 +31,28 @@ jobs:
           mkdir -p app/src/main/res/font
           curl -L --fail -o app/src/main/res/font/noto_nastaliq_urdu.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/notonastaliqurdu/NotoNastaliqUrdu%5Bwght%5D.ttf"
           ls -l app/src/main/res/font
+      - name: Cache the Urdu reader models
+        id: ocrcache
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/ocr
+          key: utrnet-onnx-${{ hashFiles('tools/utrnet_eval/export.py') }}
+      - uses: actions/setup-python@v5
+        if: steps.ocrcache.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.10'
+      - name: Export UTRNet and its line finder to ONNX (CC BY-NC 4.0, IIT Delhi)
+        if: steps.ocrcache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/abdur75648/End-To-End-Urdu-OCR-WebApp utr
+          for f in best_norm_ED.pth yolov8m_UrduDoc.pt; do
+            curl -L --fail -o utr/$f https://huggingface.co/spaces/abdur75648/UrduOCR-UTRNet/resolve/main/$f
+          done
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2 torchvision==0.17.2
+          pip install ultralytics==8.1.8 "numpy<2" onnx
+          cp tools/utrnet_eval/export.py utr/
+          (cd utr && python export.py ../app/src/main/assets/ocr)
+          rm -rf utr
       - name: Unit tests and debug APK
         run: |
           chmod +x gradlew

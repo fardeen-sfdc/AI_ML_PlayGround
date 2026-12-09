@@ -131,7 +131,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens a book for listening: starts reading ahead and connects the player. */
     fun open(bookId: String) {
         BookEngine.listenBook.value = bookId
-        if (BookEngine.modelPath != null) ProductionService.start(ctx, bookId)
+        ProductionService.start(ctx, bookId)
         if (controller == null) {
             val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
             val future = MediaController.Builder(ctx, token).buildAsync()
