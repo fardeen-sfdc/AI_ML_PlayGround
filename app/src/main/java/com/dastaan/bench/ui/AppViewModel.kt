@@ -37,6 +37,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val urduVoices = mutableStateListOf<Voice>()
     val arabicVoices = mutableStateListOf<Voice>()
     val urduVoice = mutableStateOf<String?>(null)
+    val matcha = mutableStateOf(true)
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
     val proofread = mutableStateOf(false)
@@ -52,6 +53,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         books.clear(); books += BookEngine.store.list()
         modelName.value = BookEngine.modelPath?.substringAfterLast('/')
         urduVoice.value = BookEngine.urduVoiceName
+        matcha.value = BookEngine.useMatcha
         arabicVoice.value = BookEngine.arabicVoiceName
         arabicMode.value = BookEngine.arabicMode
         proofread.value = BookEngine.proofread
@@ -69,6 +71,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setMatcha(on: Boolean) { matcha.value = on; BookEngine.useMatcha = on }
     fun setUrduVoice(name: String) { urduVoice.value = name; BookEngine.urduVoiceName = name }
     fun setArabicVoice(name: String) { arabicVoice.value = name; BookEngine.arabicVoiceName = name }
     fun setArabicMode(m: ArabicMode) { arabicMode.value = m; BookEngine.arabicMode = m }

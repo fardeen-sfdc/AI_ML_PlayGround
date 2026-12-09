@@ -107,10 +107,12 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 GlassCard(Modifier.fillMaxWidth()) {
                     SectionLabel("Urdu voice")
-                    if (vm.urduVoices.isEmpty()) Text("No offline Urdu voice yet. Install voice data below.", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        vm.urduVoices.forEachIndexed { i, v -> Pill("Voice ${i + 1} · ${v.locale.country}", vm.urduVoice.value == v.name, { vm.setUrduVoice(v.name) }) }
+                        Pill("Natural · Matcha (built in)", vm.matcha.value, { vm.setMatcha(true) })
+                        vm.urduVoices.forEachIndexed { i, v -> Pill("Google ${i + 1} · ${v.locale.country}", !vm.matcha.value && vm.urduVoice.value == v.name, { vm.setMatcha(false); vm.setUrduVoice(v.name) }) }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Matcha Urdu voice (Apache-2.0) with the Vocos vocoder, fully offline. Tap Re-read on a book to hear it.", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(20.dp))
                     SectionLabel("Arabic voice (Quran and hadith)")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -111,6 +111,12 @@ object BookEngine {
         get() = prefs.getBoolean("proofread_extra", false)
         set(v) { prefs.edit().putBoolean("proofread_extra", v).apply() }
 
+    /** Urdu voice: the built-in Matcha voice (default) or the phone's system voice. */
+    var useMatcha: Boolean
+        get() = prefs.getBoolean("matchaVoice", true)
+        set(v) { prefs.edit().putBoolean("matchaVoice", v).apply() }
+    val matcha: com.dastaan.bench.tts.MatchaTts by lazy { com.dastaan.bench.tts.MatchaTts(app) }
+
     var arabicMode: ArabicMode
         get() = runCatching { ArabicMode.valueOf(prefs.getString("arabicMode", "ARABIC_VOICE")!!) }.getOrDefault(ArabicMode.ARABIC_VOICE)
         set(v) { prefs.edit().putString("arabicMode", v.name).apply() }
@@ -183,6 +189,9 @@ object BookEngine {
                 val vocab = loadVocab(bookId)
                 val bookWords = vocab.snapshot.filter { it.value >= 2 && it.key.length >= 3 }.keys
                 var text = com.dastaan.bench.text.WordSplit.split(ocr, bookWords)
+                // Pull misreadings towards words this book uses often (حرت → حضرت), never towards real words.
+                val lexicon = com.dastaan.bench.text.Lexicon.get(app)
+                text = com.dastaan.bench.text.BookCorrector.correct(text, vocab.snapshot) { it in lexicon }.text
                 if (proofread && gemma.isLoaded && text.isNotBlank()) {
                     update(bookId) { it.copy(stage = "Proof-reading page $next") }
                     val g = gemma.generate(proofPrompt(text, book.title), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
@@ -202,7 +211,8 @@ object BookEngine {
                     Wav.write(audio, Pcm(24_000, 1, Wav.silence(600, 24_000)))
                     600L to emptyList()
                 } else {
-                    val stats = PerformanceRenderer(tts, File(app.cacheDir, "clips"))
+                    val voice = if (useMatcha && matcha.isAvailable) matcha else null
+                    val stats = PerformanceRenderer(tts, File(app.cacheDir, "clips"), voice)
                         .render(script, urdu, arabic, arabicMode, audio)
                     stats.audioMs to stats.offsetsMs
                 }

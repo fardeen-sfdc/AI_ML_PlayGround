@@ -7,3 +7,4 @@ local.properties
 .DS_Store
 app/src/main/res/font/noto_nastaliq_urdu.ttf
 app/src/main/assets/ocr/
+app/src/main/assets/tts/

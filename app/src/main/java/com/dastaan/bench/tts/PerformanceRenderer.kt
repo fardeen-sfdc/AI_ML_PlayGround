@@ -24,7 +24,12 @@ data class RenderStats(
 }
 
 /** Stages 6 + 7: voices every utterance with its prosody and joins them with the Director's pauses. */
-class PerformanceRenderer(private val tts: SystemTts, private val workDir: File) {
+class PerformanceRenderer(
+    private val tts: SystemTts,
+    private val workDir: File,
+    /** When set, Urdu is spoken by the offline Matcha voice instead of the system voice. */
+    private val matcha: MatchaTts? = null,
+) {
 
     suspend fun render(
         script: List<Utterance>,
@@ -55,7 +60,19 @@ class PerformanceRenderer(private val tts: SystemTts, private val workDir: File)
             val p = ProsodyMap.of(u.style)
             val text = UrduText.expandHonorifics(u.text)
 
-            for (piece in UrduText.chunkForTts(text, maxLen)) {
+            val pieces = if (matcha != null && !useArabicVoice) UrduText.chunkForTts(text, 220) else UrduText.chunkForTts(text, maxLen)
+            for (piece in pieces) {
+                if (matcha != null && !useArabicVoice) {
+                    val t0 = SystemClock.elapsedRealtime()
+                    val raw = runCatching { matcha.synthesize(piece, lengthScale = 1f / p.rate) }.getOrNull()
+                    synthMs += SystemClock.elapsedRealtime() - t0
+                    if (raw == null || raw.isEmpty()) { failed++; continue }
+                    val samples = Wav.fadeEdges(Wav.gain(Wav.conform(Pcm(matcha.sampleRate, 1, raw), targetRate), p.gainDb), targetRate)
+                    mix += samples
+                    samplesSoFar += samples.size
+                    clips++
+                    continue
+                }
                 val clip = File(workDir, "clip_${index}_${clips}.wav")
                 val t0 = SystemClock.elapsedRealtime()
                 val ok = tts.synthesize(piece, voice, locale, p, clip)

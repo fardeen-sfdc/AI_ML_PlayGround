@@ -48,9 +48,9 @@ class UtrnetOcr(private val context: Context) : OcrEngine, AutoCloseable {
 
     override suspend fun recognize(page: Bitmap): String {
         load()
-        val lines = findLines(page)
+        val lines = UtrnetCore.dropMarginNotes(findLines(page))
         lastLineCount = lines.size
-        return lines.joinToString("\n") { readLine(page, it) }.trim()
+        return lines.map { readLine(page, it) }.filterNot { UtrnetCore.isJunk(it) }.joinToString("\n").trim()
     }
 
     /** Line boxes, top to bottom, in page pixels. */

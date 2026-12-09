@@ -76,6 +76,25 @@ object UtrnetCore {
             .sortedBy { it.y0 }
     }
 
+    /**
+     * Drops small boxes that sit on the same height as a much wider line: notes written in the margin
+     * or between lines, and duplicate detections. They would otherwise be read out mid-sentence.
+     */
+    fun dropMarginNotes(boxes: List<Box>): List<Box> = boxes.filter { b ->
+        val w = b.x1 - b.x0; val h = b.y1 - b.y0
+        boxes.none { o ->
+            o !== b && (o.x1 - o.x0) >= 2 * w &&
+                (minOf(b.y1, o.y1) - maxOf(b.y0, o.y0)) > 0.4f * h
+        }
+    }
+
+    /** Lines that are mostly Latin letters or digits: website names, Telegram links, scan stamps. */
+    fun isJunk(line: String): Boolean {
+        val urdu = line.count { it in '\u0621'..'\u06D3' && it.isLetter() }
+        val other = line.count { (it in 'a'..'z') || (it in 'A'..'Z') || (it in '0'..'9') }
+        return urdu < 2 || urdu < 2 * other
+    }
+
     /** Characters by class index; index 0 is the CTC blank. */
     fun charset(glyphFile: String): List<String> {
         val joined = glyphFile.lines().joinToString("")

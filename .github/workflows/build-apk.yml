@@ -53,6 +53,21 @@ jobs:
           cp tools/utrnet_eval/export.py utr/
           (cd utr && python export.py ../app/src/main/assets/ocr)
           rm -rf utr
+      - name: Cache the Urdu voice models
+        id: ttscache
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/tts
+          key: matcha-urdu-vocos-v1
+      - name: Fetch Matcha Urdu voice and Vocos vocoder (Apache-2.0)
+        if: steps.ttscache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p app/src/main/assets/tts
+          H=https://huggingface.co
+          curl -L --fail -o app/src/main/assets/tts/matcha_tts.onnx $H/AhsanTalal/urdu-matcha-tts/resolve/main/matcha_tts.onnx
+          curl -L --fail -o app/src/main/assets/tts/vocab.json $H/AhsanTalal/urdu-matcha-tts/resolve/main/vocab.json
+          curl -L --fail -o app/src/main/assets/tts/vocos.onnx $H/BSC-LT/vocos-mel-22khz/resolve/main/mel_spec_22khz_univ.onnx
+          ls -l app/src/main/assets/tts
       - name: Unit tests and debug APK
         run: |
           chmod +x gradlew
