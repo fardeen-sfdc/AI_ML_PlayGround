@@ -63,12 +63,18 @@ object WordMerge {
                 if (c < dp[i][j + 1]) { dp[i][j + 1] = c; op[i][j + 1] = 3 }
             }
             if (i + 1 < n && j < m && a[i].core.isNotEmpty() && a[i + 1].core.isNotEmpty() && b[j].core.isNotEmpty()) {
-                val c = cur + distance(a[i].core + a[i + 1].core, b[j].core) + 0.1
-                if (c < dp[i + 2][j + 1]) { dp[i + 2][j + 1] = c; op[i + 2][j + 1] = 4 }
+                val dj = distance(a[i].core + a[i + 1].core, b[j].core)
+                // A join must need both words; otherwise it is really a dropped word.
+                val needsBoth = distance(a[i].core, b[j].core) >= dj && distance(a[i + 1].core, b[j].core) >= dj
+                val c = cur + dj + 0.1
+                if (needsBoth && c < dp[i + 2][j + 1]) { dp[i + 2][j + 1] = c; op[i + 2][j + 1] = 4 }
             }
             if (i < n && j + 1 < m && a[i].core.isNotEmpty() && b[j].core.isNotEmpty() && b[j + 1].core.isNotEmpty()) {
-                val c = cur + distance(a[i].core, b[j].core + b[j + 1].core) + 0.1
-                if (c < dp[i + 1][j + 2]) { dp[i + 1][j + 2] = c; op[i + 1][j + 2] = 5 }
+                val ds = distance(a[i].core, b[j].core + b[j + 1].core)
+                // A split must use both words; otherwise it is really an added word.
+                val usesBoth = distance(a[i].core, b[j].core) >= ds && distance(a[i].core, b[j + 1].core) >= ds
+                val c = cur + ds + 0.1
+                if (usesBoth && c < dp[i + 1][j + 2]) { dp[i + 1][j + 2] = c; op[i + 1][j + 2] = 5 }
             }
         }
 
