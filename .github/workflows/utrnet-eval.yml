@@ -26,14 +26,19 @@ jobs:
       - name: Install
         run: |
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2 torchvision==0.17.2
-          pip install ultralytics==8.1.8 "numpy<2" pillow onnx
+          pip install ultralytics==8.1.8 "numpy<2" pillow onnx onnxruntime
       - name: Score page 7
         run: |
           cp tools/utrnet_eval/eval.py utr/
           cd utr
           python eval.py ../app/src/androidTest/assets/page_007.png ../app/src/main/assets/gt/page_007.txt 2>&1 | tee ../utrnet_eval.txt
+      - name: Check the phone pipeline (ONNX, own line cutting, hand-written resize)
+        run: |
+          cp tools/utrnet_eval/eval2.py utr/
+          cd utr
+          python eval2.py ../app/src/androidTest/assets/page_007.png ../app/src/main/assets/gt/page_007.txt 2>&1 | grep -v "^Ultralytics\|^PyTorch:" | tee ../utrnet_eval2.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: utrnet-eval
-          path: utrnet_eval.txt
+          path: utrnet_eval*.txt
