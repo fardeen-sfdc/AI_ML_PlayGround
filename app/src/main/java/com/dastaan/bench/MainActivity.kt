@@ -6,6 +6,7 @@ import android.speech.tts.Voice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -43,15 +45,33 @@ import androidx.compose.ui.unit.sp
 import com.dastaan.bench.tts.ArabicMode
 
 class MainActivity : ComponentActivity() {
-    private val vm: BenchViewModel by viewModels()
+    private val benchVm: BenchViewModel by viewModels()
+    private val appVm: com.dastaan.bench.ui.AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { BenchScreen(vm) }
+            com.dastaan.bench.ui.theme.DastaanTheme {
+                com.dastaan.bench.ui.AppRoot(appVm) { BenchLabs(benchVm) }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appVm.refresh()
+    }
+}
+
+/** The original Phase 0 test screens, kept under "Labs". */
+@Composable
+fun BenchLabs(vm: BenchViewModel) {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Surface(Modifier.fillMaxSize().statusBarsPadding()) { BenchScreen(vm) }
     }
 }
 

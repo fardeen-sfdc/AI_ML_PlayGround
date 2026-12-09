@@ -16,6 +16,8 @@ data class RenderStats(
     val failed: Int,
     val synthMs: Long,
     val audioMs: Long,
+    /** Where each utterance starts in the output, in ms; -1 when it was skipped. Used for text highlighting. */
+    val offsetsMs: List<Long> = emptyList(),
 ) {
     /** Seconds of compute per second of audio. Below 1.0 is faster than real time. */
     val realTimeFactor: Double get() = if (audioMs == 0L) 0.0 else synthMs.toDouble() / audioMs
@@ -39,11 +41,14 @@ class PerformanceRenderer(private val tts: SystemTts, private val workDir: File)
         var clips = 0
         var failed = 0
         val maxLen = (SystemTts.maxInputLength - 50).coerceAtLeast(200)
+        val offsets = ArrayList<Long>()
+        var samplesSoFar = 0L
 
         script.forEachIndexed { index, u ->
             onProgress(index, script.size)
             val isArabic = u.lang == "ar"
-            if (isArabic && arabicMode == ArabicMode.SKIP) return@forEachIndexed
+            if (isArabic && arabicMode == ArabicMode.SKIP) { offsets += -1L; return@forEachIndexed }
+            offsets += samplesSoFar * 1000L / targetRate
             val useArabicVoice = isArabic && arabicMode == ArabicMode.ARABIC_VOICE
             val voice = if (useArabicVoice) arabicVoice else urduVoice
             val locale = if (useArabicVoice) Locale("ar") else Locale("ur", "PK")
@@ -59,11 +64,14 @@ class PerformanceRenderer(private val tts: SystemTts, private val workDir: File)
                 val pcm = Wav.read(clip)
                 val samples = Wav.fadeEdges(Wav.gain(Wav.conform(pcm, targetRate), p.gainDb), targetRate)
                 mix += samples
+                samplesSoFar += samples.size
                 clips++
                 clip.delete()
             }
             val pause = if (u.pauseAfterMs > 0) u.pauseAfterMs else p.pauseMs
-            mix += Wav.silence(pause, targetRate)
+            val gap = Wav.silence(pause, targetRate)
+            mix += gap
+            samplesSoFar += gap.size
         }
         onProgress(script.size, script.size)
 
@@ -72,6 +80,6 @@ class PerformanceRenderer(private val tts: SystemTts, private val workDir: File)
         for (part in mix) { part.copyInto(total, pos); pos += part.size }
         val pcm = Pcm(targetRate, 1, total)
         Wav.write(out, pcm)
-        return RenderStats(clips, failed, synthMs, pcm.durationMs)
+        return RenderStats(clips, failed, synthMs, pcm.durationMs, offsets)
     }
 }

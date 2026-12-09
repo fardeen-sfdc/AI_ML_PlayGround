@@ -1,0 +1,212 @@
+package com.dastaan.bench.engine
+
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import android.speech.tts.Voice
+import com.dastaan.bench.audio.Pcm
+import com.dastaan.bench.audio.Wav
+import com.dastaan.bench.director.Director
+import com.dastaan.bench.director.Genre
+import com.dastaan.bench.library.BookStore
+import com.dastaan.bench.library.ReadyPage
+import com.dastaan.bench.llm.GemmaEngine
+import com.dastaan.bench.ocr.GemmaVisionOcr
+import com.dastaan.bench.pdf.PageRenderer
+import com.dastaan.bench.tts.ArabicMode
+import com.dastaan.bench.tts.PerformanceRenderer
+import com.dastaan.bench.tts.SystemTts
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** Live production status of one book. */
+data class Production(
+    val bookId: String,
+    val ready: Set<Int> = emptySet(),
+    val workingPage: Int? = null,
+    val stage: String = "",
+    val running: Boolean = false,
+    val error: String? = null,
+    val avgPrepareMs: Long = 0,     // time to prepare one page on this device
+    val avgAudioMs: Long = 0,       // listening time of one page
+)
+
+/** What the player is doing, for the UI. */
+data class Playback(
+    val bookId: String? = null,
+    val page: Int = 0,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val playing: Boolean = false,
+    val waiting: Boolean = false,   // caught up with production, waiting for the next page
+    val speed: Float = 1f,
+)
+
+sealed interface PlayerCommand {
+    data object Play : PlayerCommand
+    data object Pause : PlayerCommand
+    data class SeekBy(val ms: Long) : PlayerCommand
+    data class Speed(val speed: Float) : PlayerCommand
+    data class Jump(val page: Int) : PlayerCommand
+}
+
+/**
+ * The process-wide "listen while it reads" engine: one producer reads pages ahead of the listener
+ * (OCR -> script -> voice) and saves each finished page; the playback service queues them as they appear.
+ */
+object BookEngine {
+    private lateinit var app: Context
+    lateinit var store: BookStore
+        private set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val gemma: GemmaEngine by lazy { GemmaEngine(app) }
+    val tts: SystemTts by lazy { SystemTts(app) }
+
+    private val _production = MutableStateFlow<Map<String, Production>>(emptyMap())
+    val production: StateFlow<Map<String, Production>> = _production.asStateFlow()
+
+    val playback = MutableStateFlow(Playback())
+    val listenBook = MutableStateFlow<String?>(null)
+    val commands = MutableSharedFlow<PlayerCommand>(extraBufferCapacity = 16)
+
+    private var job: Job? = null
+    private var producing: String? = null
+
+    fun init(context: Context) {
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        store = BookStore(app)
+    }
+
+    private val prefs get() = app.getSharedPreferences("dastaan", 0)
+
+    /** The imported Gemma model; falls back to the one imported in Labs. */
+    var modelPath: String?
+        get() = (prefs.getString("model", null)
+            ?: app.getSharedPreferences("bench", 0).getString("model", null))?.takeIf { File(it).exists() }
+        set(v) { prefs.edit().putString("model", v).apply() }
+
+    var urduVoiceName: String?
+        get() = prefs.getString("urduVoice", null)
+        set(v) { prefs.edit().putString("urduVoice", v).apply() }
+    var arabicVoiceName: String?
+        get() = prefs.getString("arabicVoice", null)
+        set(v) { prefs.edit().putString("arabicVoice", v).apply() }
+    var arabicMode: ArabicMode
+        get() = runCatching { ArabicMode.valueOf(prefs.getString("arabicMode", "ARABIC_VOICE")!!) }.getOrDefault(ArabicMode.ARABIC_VOICE)
+        set(v) { prefs.edit().putString("arabicMode", v.name).apply() }
+
+    fun productionOf(id: String): Production =
+        _production.value[id] ?: Production(id, ready = store.readyPages(id))
+
+    private fun update(id: String, f: (Production) -> Production) =
+        _production.update { m -> m + (id to f(m[id] ?: Production(id, ready = store.readyPages(id)))) }
+
+    val isProducing get() = job?.isActive == true
+
+    fun startProducing(bookId: String) {
+        if (job?.isActive == true && producing == bookId) return
+        job?.cancel()
+        producing = bookId
+        // Mark as running before the coroutine starts, so observers never see a stale "stopped" state.
+        update(bookId) { it.copy(running = true, error = null, stage = "Starting") }
+        job = scope.launch { produce(bookId) }
+    }
+
+    fun stopProducing() {
+        job?.cancel()
+        producing?.let { id -> update(id) { it.copy(running = false, workingPage = null, stage = "Paused") } }
+    }
+
+    private fun pickVoice(voices: List<Voice>, name: String?): Voice? =
+        voices.firstOrNull { it.name == name } ?: voices.firstOrNull { !it.isNetworkConnectionRequired }
+
+    private suspend fun produce(bookId: String) {
+        val book = store.get(bookId) ?: return
+        update(bookId) { it.copy(running = true, error = null, stage = "Starting") }
+        try {
+            if (!gemma.isLoaded) {
+                val path = modelPath ?: error("No Gemma model yet. Open Setup and import one.")
+                update(bookId) { it.copy(stage = "Loading Gemma") }
+                runCatching { gemma.load(path, useGpu = true) }.getOrElse { gemma.load(path, useGpu = false) }
+            }
+            if (!tts.awaitReady()) error("Text-to-speech engine did not start")
+            val urdu = pickVoice(tts.voices(setOf("ur")), urduVoiceName)
+            val arabic = pickVoice(tts.voices(setOf("ar")), arabicVoiceName)
+            val renderer = PageRenderer(app)
+            val pdf = Uri.fromFile(store.pdf(bookId))
+            val prepareTimes = ArrayList<Long>()
+            val audioTimes = ArrayList<Long>()
+            store.readyPages(bookId).forEach { p -> store.loadPage(bookId, p)?.let { prepareTimes += it.prepareMs; audioTimes += it.durationMs } }
+
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val ready = store.readyPages(bookId)
+                val listening = playback.value.takeIf { it.bookId == bookId }?.page ?: book.lastPage
+                val from = maxOf(book.startPage, listening)
+                val next = (from..book.pageCount).firstOrNull { it !in ready }
+                    ?: (book.startPage until from).firstOrNull { it !in ready }
+                    ?: break
+                val t0 = SystemClock.elapsedRealtime()
+
+                update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
+                val bmp = renderer.render(pdf, next)
+                val text = GemmaVisionOcr(gemma, 2, File(app.cacheDir, "bands")).recognize(bmp)
+                bmp.recycle()
+
+                update(bookId) { it.copy(stage = "Directing page $next") }
+                val director = Director(if (book.genre == Genre.STORY) gemma else null, book.genre)
+                val script = director.direct(text).utterances
+
+                update(bookId) { it.copy(stage = "Voicing page $next") }
+                val audio = store.audioFile(bookId, next)
+                val (durationMs, offsets) = if (script.isEmpty()) {
+                    Wav.write(audio, Pcm(24_000, 1, Wav.silence(600, 24_000)))
+                    600L to emptyList()
+                } else {
+                    val stats = PerformanceRenderer(tts, File(app.cacheDir, "clips"))
+                        .render(script, urdu, arabic, arabicMode, audio)
+                    stats.audioMs to stats.offsetsMs
+                }
+                val prepareMs = SystemClock.elapsedRealtime() - t0
+                store.savePage(bookId, ReadyPage(next, audio, durationMs, script, offsets, prepareMs), text)
+
+                prepareTimes += prepareMs
+                if (durationMs > 1000) audioTimes += durationMs
+                update(bookId) {
+                    it.copy(
+                        ready = store.readyPages(bookId),
+                        avgPrepareMs = prepareTimes.takeLast(8).average().toLong(),
+                        avgAudioMs = if (audioTimes.isEmpty()) 0 else audioTimes.takeLast(8).average().toLong(),
+                    )
+                }
+            }
+            update(bookId) { it.copy(running = false, workingPage = null, stage = "All pages ready") }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            update(bookId) { it.copy(running = false, workingPage = null, stage = "Stopped", error = t.message ?: t.toString()) }
+        }
+    }
+
+    /**
+     * Head start that keeps playback from ever catching up, from this device's measured speeds:
+     * if preparing a page takes P and hearing it takes A (P > A), start after N * (1 - A / P) pages.
+     */
+    fun suggestedHeadStart(p: Production, pagesLeft: Int, speed: Float = 1f): Int? {
+        if (p.avgPrepareMs <= 0 || p.avgAudioMs <= 0) return null
+        val listen = p.avgAudioMs / speed
+        if (p.avgPrepareMs <= listen) return 3
+        return kotlin.math.ceil(pagesLeft * (1 - listen / p.avgPrepareMs)).toInt().coerceAtLeast(3)
+    }
+}

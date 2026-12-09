@@ -42,6 +42,7 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
@@ -51,6 +52,9 @@ dependencies {
 
     // On-device Gemma (text + vision) via LiteRT-LM, Google's current on-device LLM runtime.
     implementation("com.google.ai.edge.litertlm:litertlm-android:${(project.findProperty("litertVersion") as String?) ?: "0.16.1"}")
+    // Playback with lock-screen and Bluetooth controls.
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
     // On-device Hindi (Devanagari) OCR, for Hindi books.
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 

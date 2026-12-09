@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seven voice bars: a book that speaks. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M33,49h4a2,2 0 0 1 2,2v6a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-6a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M41,42h4a2,2 0 0 1 2,2v20a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-20a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M49,34h4a2,2 0 0 1 2,2v36a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-36a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M57,40h4a2,2 0 0 1 2,2v24a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-24a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M65,46h4a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-12a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M73,50h4a2,2 0 0 1 2,2v4a2,2 0 0 1 -2,2h-4a2,2 0 0 1 -2,-2v-4a2,2 0 0 1 2,-2z" />
+</vector>
