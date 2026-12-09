@@ -51,4 +51,15 @@ class DegenerationTest {
         val s = "یہ سرمایہ گھر والوں کی اتنے عرصہ کی ضروریات کے علاوہ ہونا چاہئے۔ دکاندار کے لئے اتنا سرمایہ جس سے وہ واپس آ کر اپنا کام چلا سکے اور کاشتکار کے لئے ہل، بیل یا ٹریکٹر وغیرہ بھی حج کے خرچہ کے علاوہ ہونا چاہئے۔"
         org.junit.Assert.assertFalse(com.dastaan.bench.llm.Degeneration.isLooping(s))
     }
+
+    @Test fun detectsUnvowelledHadith() {
+        assertTrue(UrduText.isArabicPassage("الحج والعمرة فمن كان دونهم فمهله من أهله كذلك وكذاك"))
+        assertFalse(UrduText.isArabicPassage("گزریں حج اور عمرہ کے لئے اور جو لوگ میقاتوں کے اندر رہتے ہیں"))
+    }
+
+    @Test fun removesForeignScriptButKeepsListMarkers() {
+        assertEquals("اگر مقات پر واپس", UrduText.cleanScript("اگر م义قات پر واپس"))
+        assertEquals("جو لوگ موں کے اندر", UrduText.cleanScript("جو لوگ مiquelوں کے اندر"))
+        assertEquals("iii- کسی کے پاس", UrduText.cleanScript("iii- کسی کے پاس"))
+    }
 }

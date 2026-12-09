@@ -48,7 +48,7 @@ class GemmaVisionOcr(
         return out.toString().trim()
     }
 
-    private fun clean(s: String) = s
+    private fun clean(s: String) = com.dastaan.bench.text.UrduText.cleanScript(s)
         .replace("```", "")
         .lines()
         .filterNot { it.trim().startsWith("Here", ignoreCase = true) }

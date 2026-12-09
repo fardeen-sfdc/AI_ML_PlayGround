@@ -55,7 +55,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
     val modelLoaded = mutableStateOf(false)
     val useGpu = mutableStateOf(true)
     val pagesText = mutableStateOf("7,14")
-    val linesPerBand = mutableStateOf(4f)
+    val linesPerBand = mutableStateOf(2f)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
     val genre = mutableStateOf(com.dastaan.bench.director.Genre.GUIDE)
     val busy = mutableStateOf<String?>(null)
