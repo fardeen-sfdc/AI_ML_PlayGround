@@ -36,6 +36,13 @@ class UiSeedTest {
             Utterance("narration", "ur", "دیگر شرائط کے علاوہ جو لوگ مکہ مکرمہ میں یا مکہ مکرمہ کے پاس نہیں رہتے ان پر حج فرض ہونے کے لئے استطاعت یعنی آنے جانے کا کرایہ اور حج کے دیگر اخراجات کے لئے سرمایہ ہونا چاہئے۔", "respectful", 700),
             Utterance("narration", "ur", "یہ سرمایہ گھر والوں کی اتنے عرصہ کی ضروریات کے علاوہ ہونا چاہئے۔", "respectful", 500),
         )
+        val second = BookEngine.store.add(ctx, Uri.fromFile(pdf), "Kahaniyan", 12, 1, Genre.STORY, 10)
+        for (page in 1..4) {
+            val audio = BookEngine.store.audioFile(second.id, page)
+            Wav.write(audio, Pcm(24_000, 1, Wav.silence(1000, 24_000)))
+            BookEngine.store.savePage(second.id, ReadyPage(page, audio, 1000, lines.take(1), listOf(0), 40_000), "")
+        }
+        Thread.sleep(20)
         val book = BookEngine.store.add(ctx, Uri.fromFile(pdf), "حج و عمرہ کے ضروری مسائل", 12, 3, Genre.GUIDE, 3)
         for (page in 3..8) {
             val audio = BookEngine.store.audioFile(book.id, page)
@@ -43,11 +50,5 @@ class UiSeedTest {
             BookEngine.store.savePage(book.id, ReadyPage(page, audio, 60_000, lines, listOf(0, 4000, 8000, 30000), 41_000), "")
         }
         BookEngine.store.save(book.copy(lastPage = 4, lastPositionMs = 9_000))
-        val second = BookEngine.store.add(ctx, Uri.fromFile(pdf), "Kahaniyan", 12, 1, Genre.STORY, 10)
-        for (page in 1..4) {
-            val audio = BookEngine.store.audioFile(second.id, page)
-            Wav.write(audio, Pcm(24_000, 1, Wav.silence(1000, 24_000)))
-            BookEngine.store.savePage(second.id, ReadyPage(page, audio, 1000, lines.take(1), listOf(0), 40_000), "")
-        }
     }
 }

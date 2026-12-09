@@ -90,6 +90,11 @@ fun DastaanTheme(content: @Composable () -> Unit) {
             error = DS.Red,
         ),
         typography = typography,
-        content = content,
-    )
+    ) {
+        // Screens draw their own backgrounds, so set the default text colour explicitly.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides DS.Text,
+            content = content,
+        )
+    }
 }
