@@ -51,9 +51,24 @@ jobs:
             adb shell am instrument -w -r com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
             adb logcat -d -s DastaanTest:I || true
             grep -q "FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed" instrument.txt && exit 1 || true
+            adb shell pm grant com.dastaan.bench android.permission.POST_NOTIFICATIONS || true
+            adb shell am instrument -w -r -e class com.dastaan.bench.UiSeedTest com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner
             adb shell am start -W -n com.dastaan.bench/.MainActivity
-            sleep 12
-            adb shell uiautomator dump /sdcard/ui.xml && adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | head -40
+            sleep 6
+            adb exec-out screencap -p > screen_1_library.png
+            adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui.xml && grep -o 'text="[^"]*"' ui.xml | head -40
+            B=$(grep -o 'text="حج و عمرہ[^"]*"[^>]*bounds="[^"]*"' ui.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '); echo "book: $B"; set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); fi
+            sleep 6
+            adb exec-out screencap -p > screen_2_listen.png
+            adb shell input swipe 500 1500 500 400 300
+            sleep 2
+            adb exec-out screencap -p > screen_3_listen_lower.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 3
+            adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui.xml
+            B=$(grep -o 'content-desc="Setup"[^>]*bounds="[^"]*"' ui.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' '); echo "setup: $B"; set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); fi
+            sleep 4
+            adb exec-out screencap -p > screen_4_setup.png
             adb logcat -d -b crash | tee crash.txt
             ! grep -q "Process: com.dastaan.bench" crash.txt || (echo "APP CRASHED" && exit 1)
       - name: Rename APK
@@ -75,7 +90,9 @@ jobs:
           name: Dastaan Bench build ${{ github.run_number }}
           prerelease: true
           target_commitish: ${{ github.sha }}
-          files: DastaanBench-*.apk
+          files: |
+            DastaanBench-*.apk
+            screen_*.png
 
   model-smoke:
     needs: build
@@ -138,6 +155,7 @@ jobs:
 
   ocr-eval:
     needs: build
+    if: contains(github.event.head_commit.message, '[ocr-eval]')
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 75
