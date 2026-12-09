@@ -50,6 +50,10 @@ object PhraseSplitter {
                 last != null && last in clausePunct && cur.size >= 6 -> flush(Boundary.CLAUSE)
                 next != null && bare(w) in sentenceEnders && next !in continuers && next !in sentenceEnders && cur.size >= 4 ->
                     flush(Boundary.SENTENCE)
+                // In a long phrase, a participle verb (رہتے، کرتا، ہوتی) not followed by its helper ends a clause.
+                cur.size >= 8 && next != null && next !in continuers && next !in sentenceEnders &&
+                    bare(w).length >= 3 && (bare(w).endsWith("تے") || bare(w).endsWith("تا") || bare(w).endsWith("تی")) ->
+                    flush(Boundary.CLAUSE)
                 cur.size >= maxWords && next != null && next in clauseStarters -> flush(Boundary.CLAUSE)
             }
         }
