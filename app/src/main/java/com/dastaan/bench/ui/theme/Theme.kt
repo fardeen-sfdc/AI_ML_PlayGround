@@ -63,13 +63,17 @@ private val typography = Typography(
     labelSmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.8.sp),
 )
 
-/** Urdu text: right-to-left, Urdu locale so Android picks its Nastaliq font. */
+/** Nastaliq, bundled at build time from Google Fonts (Noto Nastaliq Urdu, OFL). */
+val Nastaliq = FontFamily(androidx.compose.ui.text.font.Font(com.dastaan.bench.R.font.noto_nastaliq_urdu))
+
+/** Urdu text: right-to-left, in Nastaliq like the printed page. */
 val UrduText = TextStyle(
+    fontFamily = Nastaliq,
     localeList = LocaleList("ur"),
     textDirection = TextDirection.Rtl,
     textAlign = TextAlign.Center,
     fontSize = 24.sp,
-    lineHeight = 52.sp,
+    lineHeight = 58.sp,
     color = DS.Text,
 )
 

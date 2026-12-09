@@ -25,6 +25,11 @@ jobs:
             k=$(curl -s $B/$v/litertlm-android-$v.pom | grep -A1 'kotlin-stdlib' | grep -o '<version>[^<]*' | head -1 | sed 's/<version>//')
             echo "LITERTLM $v kotlin=$k"
           done
+      - name: Fetch the Noto Nastaliq Urdu font (SIL Open Font License)
+        run: |
+          mkdir -p app/src/main/res/font
+          curl -L --fail -o app/src/main/res/font/noto_nastaliq_urdu.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/notonastaliqurdu/NotoNastaliqUrdu%5Bwght%5D.ttf"
+          ls -l app/src/main/res/font
       - name: Unit tests and debug APK
         run: |
           chmod +x gradlew
