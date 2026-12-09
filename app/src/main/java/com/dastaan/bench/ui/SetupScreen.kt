@@ -80,6 +80,22 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
 
                 Spacer(Modifier.height(16.dp))
                 GlassCard(Modifier.fillMaxWidth()) {
+                    SectionLabel("Accuracy")
+                    Text("Proof-read each page with Gemma", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Fixes small spelling slips and adds punctuation so the voice breathes naturally. " +
+                            "Any change that adds, drops or rewrites words is thrown away. Adds about 15–25 s per page.",
+                        color = DS.TextDim, style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Pill("On", vm.proofread.value, { vm.setProofread(true) })
+                        Pill("Off (faster)", !vm.proofread.value, { vm.setProofread(false) })
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                GlassCard(Modifier.fillMaxWidth()) {
                     SectionLabel("Urdu voice")
                     if (vm.urduVoices.isEmpty()) Text("No offline Urdu voice yet. Install voice data below.", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

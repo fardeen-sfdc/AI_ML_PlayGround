@@ -103,6 +103,11 @@ object BookEngine {
     var arabicVoiceName: String?
         get() = prefs.getString("arabicVoice", null)
         set(v) { prefs.edit().putString("arabicVoice", v).apply() }
+    /** Gemma proof-reads each page (spelling + punctuation only; any rewrite is rejected). */
+    var proofread: Boolean
+        get() = prefs.getBoolean("proofread", true)
+        set(v) { prefs.edit().putBoolean("proofread", v).apply() }
+
     var arabicMode: ArabicMode
         get() = runCatching { ArabicMode.valueOf(prefs.getString("arabicMode", "ARABIC_VOICE")!!) }.getOrDefault(ArabicMode.ARABIC_VOICE)
         set(v) { prefs.edit().putString("arabicMode", v.name).apply() }
@@ -161,8 +166,20 @@ object BookEngine {
 
                 update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
                 val bmp = renderer.render(pdf, next)
-                val text = GemmaVisionOcr(gemma, 2, File(app.cacheDir, "bands")).recognize(bmp)
+                val ocr = GemmaVisionOcr(gemma, 2, File(app.cacheDir, "bands")).recognize(bmp)
                 bmp.recycle()
+
+                // Fix rare look-alikes of the book's frequent words, then let Gemma proof-read.
+                val vocab = loadVocab(bookId)
+                var text = vocab.correct(ocr).first
+                if (proofread && text.isNotBlank()) {
+                    update(bookId) { it.copy(stage = "Proof-reading page $next") }
+                    val g = gemma.generate(proofPrompt(text), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
+                    val r = com.dastaan.bench.text.ProofCheck.verify(text, g.text)
+                    if (r.accepted) text = r.text
+                }
+                vocab.learn(text)
+                store.vocabFile(bookId).writeText(vocab.toJson())
 
                 update(bookId) { it.copy(stage = "Directing page $next") }
                 val director = Director(if (book.genre == Genre.STORY) gemma else null, book.genre)
@@ -198,6 +215,21 @@ object BookEngine {
             update(bookId) { it.copy(running = false, workingPage = null, stage = "Stopped", error = t.message ?: t.toString()) }
         }
     }
+
+    private fun loadVocab(bookId: String): com.dastaan.bench.text.BookVocabulary =
+        runCatching { com.dastaan.bench.text.BookVocabulary.fromJson(store.vocabFile(bookId).readText()) }
+            .getOrElse { com.dastaan.bench.text.BookVocabulary() }
+
+    fun proofPrompt(text: String) = """
+        This Urdu text was read from a printed book page by OCR. Proof-read it:
+        - fix only obvious OCR misspellings (one or two wrong letters),
+        - add Urdu punctuation where sentences end (۔) and where a reader would pause (،),
+        - keep every word, in the same order; do not add, remove, translate or rephrase anything,
+        - keep Arabic passages exactly as they are.
+        Reply with the corrected text only.
+
+        $text
+    """.trimIndent()
 
     /**
      * Head start that keeps playback from ever catching up, from this device's measured speeds:

@@ -62,6 +62,7 @@ class BookStore(context: Context) {
     fun textFile(id: String, page: Int) = File(pagesDir(id), name(page) + ".txt")
     fun scriptFile(id: String, page: Int) = File(pagesDir(id), name(page) + ".json")
     fun audioFile(id: String, page: Int) = File(pagesDir(id), name(page) + ".wav")
+    fun vocabFile(id: String) = File(dir(id), "vocab.json")
 
     fun list(): List<Book> = (root.listFiles() ?: emptyArray())
         .mapNotNull { d -> runCatching { Book.fromJson(JSONObject(File(d, "book.json").readText())) }.getOrNull() }

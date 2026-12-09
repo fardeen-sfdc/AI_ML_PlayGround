@@ -39,6 +39,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val urduVoice = mutableStateOf<String?>(null)
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
+    val proofread = mutableStateOf(true)
     private var controller: MediaController? = null
 
     init {
@@ -53,6 +54,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         urduVoice.value = BookEngine.urduVoiceName
         arabicVoice.value = BookEngine.arabicVoiceName
         arabicMode.value = BookEngine.arabicMode
+        proofread.value = BookEngine.proofread
     }
 
     suspend fun loadVoices() {
@@ -70,6 +72,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setUrduVoice(name: String) { urduVoice.value = name; BookEngine.urduVoiceName = name }
     fun setArabicVoice(name: String) { arabicVoice.value = name; BookEngine.arabicVoiceName = name }
     fun setArabicMode(m: ArabicMode) { arabicMode.value = m; BookEngine.arabicMode = m }
+    fun setProofread(on: Boolean) { proofread.value = on; BookEngine.proofread = on }
 
     fun importModel(uri: Uri) {
         if (importProgress.value != null) return

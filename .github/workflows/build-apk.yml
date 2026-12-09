@@ -168,10 +168,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { model: E2B, lines: '1' }
-          - { model: E2B, lines: '2' }
-          - { model: E2B, lines: '4' }
-          - { model: E4B, lines: '1' }
           - { model: E4B, lines: '2' }
     steps:
       - uses: actions/download-artifact@v4

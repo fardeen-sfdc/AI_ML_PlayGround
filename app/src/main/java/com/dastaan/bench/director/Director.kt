@@ -142,16 +142,26 @@ class Director(private val gemma: GemmaEngine?, private val genre: Genre = Genre
             if (isHeading) {
                 out += Utterance("heading", "ur", line, "emphasis", 900); continue
             }
-            val sentences = line.split(Regex("(?<=۔)")).map { it.trim() }.filter { it.isNotEmpty() }
-            sentences.forEachIndexed { i, s ->
-                val ruling = isRuling && i == 0
-                out += Utterance(
-                    type = if (ruling) "ruling" else "narration",
-                    lang = "ur",
-                    text = s,
-                    style = if (ruling) "emphasis" else "respectful",
-                    pauseAfterMs = if (i == sentences.lastIndex) 700 else 450,
-                )
+            val sentences = line.split(Regex("(?<=[۔؟!])")).map { it.trim() }.filter { it.isNotEmpty() }
+            sentences.forEachIndexed { si, sentence ->
+                // Breath-sized phrases, so the voice pauses where a reader would.
+                val phrases = com.dastaan.bench.text.PhraseSplitter.split(sentence)
+                phrases.forEachIndexed { pi, ph ->
+                    val ruling = isRuling && si == 0 && pi == 0
+                    val pause = when (ph.end) {
+                        com.dastaan.bench.text.PhraseSplitter.Boundary.CLAUSE -> 280
+                        com.dastaan.bench.text.PhraseSplitter.Boundary.SENTENCE -> 650
+                        com.dastaan.bench.text.PhraseSplitter.Boundary.NONE ->
+                            if (si == sentences.lastIndex && pi == phrases.lastIndex) 750 else 600
+                    }
+                    out += Utterance(
+                        type = if (ruling) "ruling" else "narration",
+                        lang = "ur",
+                        text = ph.text,
+                        style = if (ruling) "emphasis" else "respectful",
+                        pauseAfterMs = pause,
+                    )
+                }
             }
         }
         return out

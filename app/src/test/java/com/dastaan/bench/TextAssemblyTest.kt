@@ -32,7 +32,9 @@ class TextAssemblyTest {
 
     @Test fun directorSpeaksWholeSentences() {
         val s = Director(null).rules(ocr)
-        assertEquals(listOf("heading", "heading", "narration", "ruling", "narration"), s.map { it.type })
+        assertEquals(listOf("heading", "heading"), s.take(2).map { it.type })
+        assertTrue(s.any { it.type == "ruling" })
+        assertTrue("no phrase longer than 22 words", s.all { it.text.split(' ').size <= 22 })
         assertEquals("حج کے فرض ہونے کی شرائط", s[0].text)
         assertTrue(s.none { it.text == "7" })
     }

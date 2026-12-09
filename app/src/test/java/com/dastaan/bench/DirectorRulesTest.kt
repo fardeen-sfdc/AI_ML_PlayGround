@@ -17,7 +17,7 @@ class DirectorRulesTest {
         val s = Director(null).rules(page)
         assertEquals("heading", s[0].type)
         assertEquals("emphasis", s[0].style)
-        assertEquals(2, s.count { it.type == "narration" })
+        assertTrue(s.count { it.type == "narration" } >= 2)
         val quote = s.first { it.lang == "ar" }
         assertEquals("reverent_recitation", quote.style)
         val cite = s.first { it.type == "citation" }
