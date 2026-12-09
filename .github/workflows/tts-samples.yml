@@ -1,0 +1,30 @@
+name: Urdu TTS samples
+
+on:
+  push:
+    branches: [dastaan-bench]
+    paths: ['tools/tts_samples/**', '.github/workflows/tts-samples.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+          pip install transformers huggingface_hub onnxruntime soundfile vocos "numpy<2"
+      - run: cd tools/tts_samples && python make.py
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tts-samples-${{ github.run_number }}
+          name: Urdu TTS samples ${{ github.run_number }}
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          files: tools/tts_samples/out/*.wav
