@@ -122,10 +122,16 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     continue-on-error: true
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        model: [E2B, E4B]
+        include:
+          - { model: E2B, lines: '1' }
+          - { model: E2B, lines: '2' }
+          - { model: E2B, lines: '4' }
+          - { model: E4B, lines: '1' }
+          - { model: E4B, lines: '2' }
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -144,13 +150,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: OCR page 7 at 4/2/1 lines per band (CPU)
+      - name: OCR page 7, ${{ matrix.lines }} lines per band (CPU)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          ram-size: 10240M
+          ram-size: 8192M
           disk-size: 10G
           cores: 4
           disable-animations: true
@@ -159,6 +165,6 @@ jobs:
             adb install -r $(find apks -name app-debug-androidTest.apk)
             adb shell mkdir -p /sdcard/Android/data/com.dastaan.bench/files
             adb push model.litertlm /sdcard/Android/data/com.dastaan.bench/files/gemma-4-${{ matrix.model }}-it.litertlm
-            adb shell am instrument -w -r -e class com.dastaan.bench.OcrEvalTest com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner | tee ocr.txt
+            adb shell am instrument -w -r -e class com.dastaan.bench.OcrEvalTest -e lines ${{ matrix.lines }} com.dastaan.bench.test/androidx.test.runner.AndroidJUnitRunner | tee ocr.txt
             adb logcat -d -s DastaanOcr:I || true
             adb logcat -d -b crash | tail -30 || true

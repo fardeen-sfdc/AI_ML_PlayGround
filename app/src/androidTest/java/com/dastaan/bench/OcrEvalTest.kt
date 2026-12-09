@@ -29,7 +29,9 @@ class OcrEvalTest {
         val g = GemmaEngine(ctx)
         g.load(model!!.absolutePath, useGpu = false)
         Log.i("DastaanOcr", "model ${model.name} loaded in ${g.lastLoadMs} ms")
-        for (n in listOf(4, 2, 1)) {
+        val arg = InstrumentationRegistry.getArguments().getString("lines")
+        val sweep = arg?.split(',')?.mapNotNull { it.trim().toIntOrNull() } ?: listOf(4, 2, 1)
+        for (n in sweep) {
             val ocr = GemmaVisionOcr(g, n, File(ctx.cacheDir, "bands$n"))
             val t0 = System.currentTimeMillis()
             val text = ocr.recognize(page)
