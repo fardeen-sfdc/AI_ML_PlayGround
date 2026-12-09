@@ -61,7 +61,8 @@ fun BenchScreen(vm: BenchViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val pickBook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Some file pickers don't offer a lasting permission; reading still works for this session.
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             vm.setBook(uri)
         }
     }
@@ -86,12 +87,24 @@ fun BenchScreen(vm: BenchViewModel) {
 
         Step("1 · Book and model") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { pickBook.launch(arrayOf("application/pdf")) }) { Text("Pick book PDF") }
+                OutlinedButton(onClick = { pickBook.launch(arrayOf("application/pdf")) }, enabled = busy == null) { Text("Pick book PDF") }
                 OutlinedButton(onClick = { pickModel.launch(arrayOf("*/*")) }, enabled = busy == null) { Text("Import model (.litertlm)") }
             }
-            Text("Book: " + (vm.bookUri.value?.let { "${vm.bookPages.value} pages" } ?: "none"))
-            Text("Model: " + (vm.modelPath.value?.substringAfterLast('/') ?: "none") +
-                if (vm.modelLoaded.value) " (loaded)" else "")
+            val bookOk = vm.bookUri.value != null && vm.bookPages.value > 0
+            Text(
+                if (bookOk) "✓ Book: ${vm.bookName.value} · ${vm.bookPages.value} pages"
+                else "✗ Book: not chosen yet. Tap Pick book PDF.",
+                color = if (bookOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+            val modelName = vm.modelPath.value?.substringAfterLast('/')
+            Text(
+                when {
+                    modelName == null -> "✗ Model: not imported yet."
+                    vm.modelLoaded.value -> "✓ Model: $modelName (loaded)"
+                    else -> "• Model: $modelName (imported, tap Load model)"
+                },
+                color = if (vm.modelLoaded.value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = vm.useGpu.value, onCheckedChange = { vm.useGpu.value = it })
                 Text("Use GPU")

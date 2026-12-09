@@ -50,6 +50,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
     // ---- UI state ----
     val bookUri = mutableStateOf(prefs.getString("book", null)?.let(Uri::parse))
     val bookPages = mutableStateOf(0)
+    val bookName = mutableStateOf(prefs.getString("bookName", "") ?: "")
     val modelPath = mutableStateOf(prefs.getString("model", null)?.takeIf { File(it).exists() })
     val modelLoaded = mutableStateOf(false)
     val useGpu = mutableStateOf(true)
@@ -128,10 +129,19 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Setup ----
 
     fun setBook(uri: Uri) {
+        val name = runCatching {
+            ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && i >= 0) c.getString(i) else null
+            }
+        }.getOrNull() ?: "book.pdf"
+        val pages = runCatching { renderer.pageCount(uri) }
         bookUri.value = uri
-        prefs.edit().putString("book", uri.toString()).apply()
-        bookPages.value = runCatching { renderer.pageCount(uri) }.getOrDefault(0)
-        say("Book selected: ${bookPages.value} pages")
+        bookName.value = name
+        bookPages.value = pages.getOrDefault(0)
+        prefs.edit().putString("book", uri.toString()).putString("bookName", name).apply()
+        pages.exceptionOrNull()?.let { say("Could not open $name: ${it.message}") }
+            ?: say("Book selected: $name, ${bookPages.value} pages")
     }
 
     fun importModel(uri: Uri) = job("Import model") {

@@ -48,11 +48,21 @@ class Director(private val gemma: GemmaEngine?) {
         }
         val merged = base.mapIndexed { i, u ->
             val l = labels[i + 1] ?: return@mapIndexed u
-            // Arabic passages keep their reverent style; only Urdu lines take Gemma's style.
-            if (u.lang == "ar") u.copy(pauseAfterMs = l.second ?: u.pauseAfterMs)
-            else u.copy(style = l.first, pauseAfterMs = l.second ?: u.pauseAfterMs)
+            applyLabel(u, l.first, l.second)
         }
         return DirectorResult(merged, "gemma labels ${labels.size}/${base.size} (${g.stop})", true, g.text)
+    }
+
+    /**
+     * Guard rails on top of Gemma's choice: Arabic keeps its reverent style; Urdu never gets the
+     * Arabic recitation style; headings and rulings are never quieter than emphasis.
+     */
+    fun applyLabel(u: Utterance, style: String, pause: Int?): Utterance {
+        val p = pause ?: u.pauseAfterMs
+        if (u.lang == "ar") return u.copy(pauseAfterMs = p)
+        var s = if (style == "reverent_recitation") "respectful" else style
+        if (u.type in setOf("heading", "ruling") && s in setOf("calm", "respectful", "quiet_aside")) s = "emphasis"
+        return u.copy(style = s, pauseAfterMs = p)
     }
 
     private fun labelPrompt(lines: List<Utterance>) = buildString {
