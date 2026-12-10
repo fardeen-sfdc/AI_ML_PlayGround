@@ -38,8 +38,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val arabicVoices = mutableStateListOf<Voice>()
     val urduVoice = mutableStateOf<String?>(null)
     val matcha = mutableStateOf(true)
-    val geminiKeySet = mutableStateOf(BookEngine.geminiKey != null)
-    val geminiModel = mutableStateOf(BookEngine.geminiModel)
+    val geminiKeySet = mutableStateOf(false)
+    val geminiModel = mutableStateOf<String?>(null)
     val geminiModels = mutableStateOf<List<com.dastaan.bench.cloud.GeminiClient.Model>>(emptyList())
     val geminiStatus = mutableStateOf<String?>(null)
     val arabicVoice = mutableStateOf<String?>(null)
@@ -58,6 +58,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         modelName.value = BookEngine.modelPath?.substringAfterLast('/')
         urduVoice.value = BookEngine.urduVoiceName
         matcha.value = BookEngine.useMatcha
+        geminiKeySet.value = BookEngine.geminiKey != null
+        geminiModel.value = BookEngine.geminiModel
         arabicVoice.value = BookEngine.arabicVoiceName
         arabicMode.value = BookEngine.arabicMode
         proofread.value = BookEngine.proofread
