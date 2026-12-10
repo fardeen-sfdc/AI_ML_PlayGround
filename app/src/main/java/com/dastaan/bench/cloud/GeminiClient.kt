@@ -16,6 +16,8 @@ class GeminiClient(private val apiKey: String) {
     class DailyLimit(message: String) : IOException(message)
     class ApiError(val code: Int, message: String) : IOException(message)
     class Busy(message: String) : IOException(message)
+    /** The model has no free allowance at all on this key ("limit: 0"). */
+    class NoFreeTier(message: String) : IOException(message)
 
     data class Model(val id: String, val displayName: String)
     data class Reply(val text: String, val inputTokens: Int, val outputTokens: Int, val model: String)
@@ -51,20 +53,15 @@ class GeminiClient(private val apiKey: String) {
             val methods = m.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
             if ("generateContent" !in methods) continue
             if (!id.startsWith("gemini")) continue
-            if (listOf("tts", "image", "embedding", "live", "audio", "lite", "robotics", "computer").any { it in id }) continue
+            if (listOf("tts", "image", "embedding", "live", "audio", "robotics", "computer", "transcribe", "omni", "banana", "genie", "lyria", "decision", "research").any { it in id.lowercase() }) continue
             out += Model(id, m.optString("displayName", id))
         }
-        out.sortedWith(compareByDescending<Model> { rank(it.id) }.thenByDescending { version(it.id) }.thenBy { it.id.length })
+        // Newest first; "Lite" models last (lower quality, but a large free allowance).
+        out.sortedWith(compareBy<Model> { if ("lite" in it.id) 1 else 0 }.thenByDescending { version(it.id) }.thenBy { it.id.length })
     }
 
     private fun version(id: String): Double =
         Regex("gemini-(\\d+(?:\\.\\d+)?)").find(id)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-
-    private fun rank(id: String): Int = when {
-        "pro" in id -> 2
-        "flash" in id -> 1
-        else -> 0
-    }
 
     private fun errorMessage(text: String): String =
         runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrDefault(text.take(300))
@@ -85,11 +82,13 @@ class GeminiClient(private val apiKey: String) {
             if (code in 200..299) return@withContext parse(text, model)
             val msg = errorMessage(text)
             when {
+                code == 429 && Regex("limit:\\s*0\\b").containsMatchIn(text) -> throw NoFreeTier(msg)
                 code == 429 && isDaily(text) -> throw DailyLimit(msg)
-                // Per-minute limit: wait as told. Overloaded model: two quick retries, then let the
+                // Per-minute limit: wait as told (at most twice).
                 // caller move to another model instead of waiting minutes on this one.
-                code == 429 && attempt < 5 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
-                (code == 503 || code == 500) && attempt < 3 -> delay(8_000L * attempt)
+                code == 429 && attempt < 3 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
+                // Overloaded: do not retry here, every refused request still counts against the
+                // free daily allowance. The caller moves on to another model.
                 code == 503 || code == 500 -> throw Busy(msg)
                 else -> throw ApiError(code, msg)
             }
@@ -98,8 +97,7 @@ class GeminiClient(private val apiKey: String) {
     }
 
     /** Daily allowance used up, or a model with no free allowance at all ("limit: 0"). */
-    private fun isDaily(text: String) = text.contains("PerDay", ignoreCase = true) || text.contains("per day", ignoreCase = true) ||
-        Regex("limit:\\s*0\\b").containsMatchIn(text)
+    private fun isDaily(text: String) = text.contains("PerDay", ignoreCase = true) || text.contains("per day", ignoreCase = true)
 
     private fun retryDelayMs(text: String): Long? =
         Regex("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { (it * 1000).toLong() + 1_000 }

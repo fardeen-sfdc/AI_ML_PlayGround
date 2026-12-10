@@ -123,7 +123,7 @@ object BookEngine {
         get() = prefs.getString("geminiModel", null)
         set(v) { prefs.edit().putString("geminiModel", v).apply() }
     var geminiPagesPerRequest: Int
-        get() = prefs.getInt("geminiBatch", 3)
+        get() = prefs.getInt("geminiBatch", 4)
         set(v) { prefs.edit().putInt("geminiBatch", v.coerceIn(1, 6)).apply() }
 
     /** Urdu voice: the built-in Matcha voice (default) or the phone's system voice. */
@@ -324,9 +324,10 @@ object BookEngine {
         var round = 0
         while (true) {
             val all = runCatching { client.models().map { it.id } }.getOrDefault(emptyList())
-            val chosen = geminiModel ?: all.firstOrNull() ?: error("This API key cannot use any Gemini text model")
-            val rest = all.filter { it != chosen }.sortedBy { if ("flash" in it) 0 else 1 }
-            val skip = exhaustedToday()
+            val noFree = prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()
+            val chosen = geminiModel?.takeIf { it !in noFree } ?: all.firstOrNull { it !in noFree } ?: error("This API key cannot use any Gemini text model")
+            val rest = all.filter { it != chosen }
+            val skip = exhaustedToday() + (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet())
             val order = (listOf(chosen) + rest).filter { it !in skip }
             var lastDaily: GeminiClient.DailyLimit? = null
             var busy = false
@@ -340,6 +341,11 @@ object BookEngine {
                     busy = true; continue
                 } catch (e: GeminiClient.DailyLimit) {
                     markExhausted(m); lastDaily = e; continue
+                } catch (e: GeminiClient.NoFreeTier) {
+                    // Never offered on this key's free tier: stop asking it.
+                    prefs.edit().putStringSet("geminiNoFree", (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()) + m).apply()
+                    if (geminiModel == m) geminiModel = null
+                    continue
                 } catch (e: GeminiClient.ApiError) {
                     if (e.code in setOf(400, 403, 404, 429)) continue else throw e
                 }
