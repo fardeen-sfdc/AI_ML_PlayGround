@@ -15,4 +15,4 @@ for s in open('lines.txt', encoding='utf-8').read().split('\n'):
     mel, _ = sess.run(None, {"x": np.array([x], np.int64), "x_lengths": np.array([len(x)], np.int64), "scales": np.array([0.667, 1.0], np.float32)})
     with torch.no_grad(): a = voc.decode(torch.from_numpy(mel)).numpy()[0]
     parts += [a.astype(np.float32), np.zeros(int(22050 * 0.65), np.float32)]
-sf.write('out/matcha_tazkira_p30.wav', np.concatenate(parts), 22050)
+sf.write('out/matcha_tough_lines.wav', np.concatenate(parts), 22050)
