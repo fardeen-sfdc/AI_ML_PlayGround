@@ -97,7 +97,9 @@ class GeminiClient(private val apiKey: String) {
         @Suppress("UNREACHABLE_CODE") error("unreachable")
     }
 
-    private fun isDaily(text: String) = text.contains("PerDay", ignoreCase = true) || text.contains("per day", ignoreCase = true)
+    /** Daily allowance used up, or a model with no free allowance at all ("limit: 0"). */
+    private fun isDaily(text: String) = text.contains("PerDay", ignoreCase = true) || text.contains("per day", ignoreCase = true) ||
+        Regex("limit:\\s*0\\b").containsMatchIn(text)
 
     private fun retryDelayMs(text: String): Long? =
         Regex("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { (it * 1000).toLong() + 1_000 }

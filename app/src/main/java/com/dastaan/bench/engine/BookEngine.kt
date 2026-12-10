@@ -260,7 +260,7 @@ object BookEngine {
         } catch (d: GeminiClient.DailyLimit) {
             update(bookId) {
                 it.copy(running = false, workingPage = null, stage = "Paused: Gemini's free daily limit is used up",
-                    error = "Gemini's free daily limit is used up. It resets at 1:30 pm (India time); tap Continue after that.")
+                    error = "Gemini's free daily limit is used up. It resets at 1:30 pm (India time); tap Continue after that.\n\n${d.message}")
             }
         } catch (t: Throwable) {
             update(bookId) { it.copy(running = false, workingPage = null, stage = "Stopped", error = t.message ?: t.toString()) }
@@ -300,27 +300,54 @@ object BookEngine {
      * Asks the chosen model; if Google says it is overloaded, tries the next best models. If every
      * model is busy, waits 2 minutes and tries again (for up to an hour) instead of stopping the book.
      */
+    /** Models that told us today that their free daily allowance is used up (or zero). */
+    private fun exhaustedToday(): MutableSet<String> {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("America/Los_Angeles") }.format(java.util.Date())
+        if (prefs.getString("geminiExhaustedDay", null) != today) {
+            prefs.edit().putString("geminiExhaustedDay", today).putStringSet("geminiExhausted", emptySet()).apply()
+        }
+        return prefs.getStringSet("geminiExhausted", emptySet())!!.toMutableSet()
+    }
+
+    private fun markExhausted(model: String) {
+        val set = exhaustedToday().apply { add(model) }
+        prefs.edit().putStringSet("geminiExhausted", set).apply()
+    }
+
+    /**
+     * Asks the chosen model first, then every other model the key can use (Flash before Pro, as the
+     * free tier mostly allows Flash). Busy models are skipped; models whose daily allowance is used
+     * up are remembered until the reset. Waits and retries if everything is only busy.
+     */
     private suspend fun askWithFallback(bookId: String, client: GeminiClient, prompt: String, jpegs: List<ByteArray>): Pair<GeminiClient.Reply, String> {
         var round = 0
         while (true) {
-            val chosen = model(client)
-            val others = runCatching { client.models().map { it.id } }.getOrDefault(emptyList()).filter { it != chosen }.take(3)
-            var daily: GeminiClient.DailyLimit? = null
-            for (m in listOf(chosen) + others) {
+            val all = runCatching { client.models().map { it.id } }.getOrDefault(emptyList())
+            val chosen = geminiModel ?: all.firstOrNull() ?: error("This API key cannot use any Gemini text model")
+            val rest = all.filter { it != chosen }.sortedBy { if ("flash" in it) 0 else 1 }
+            val skip = exhaustedToday()
+            val order = (listOf(chosen) + rest).filter { it !in skip }
+            var lastDaily: GeminiClient.DailyLimit? = null
+            var busy = false
+            for (m in order) {
                 try {
-                    if (m != chosen) update(bookId) { it.copy(stage = "Gemini ($chosen) is busy · trying $m") }
-                    return client.generate(m, prompt, jpegs) to m
+                    if (m != chosen) update(bookId) { it.copy(stage = "Trying Gemini model $m") }
+                    val r = client.generate(m, prompt, jpegs)
+                    if (m != chosen) geminiModel = m      // stick with what works
+                    return r to m
                 } catch (e: GeminiClient.Busy) {
-                    continue
+                    busy = true; continue
                 } catch (e: GeminiClient.DailyLimit) {
-                    // Each model has its own daily allowance (some have none on the free tier): try the next.
-                    daily = e; continue
+                    markExhausted(m); lastDaily = e; continue
                 } catch (e: GeminiClient.ApiError) {
-                    if (e.code in setOf(400, 403, 404) && m == chosen) { geminiModel = null; continue }
-                    if (m != chosen) continue else throw e
+                    if (e.code in setOf(400, 403, 404, 429)) continue else throw e
                 }
             }
-            daily?.let { throw it }
+            if (!busy) {
+                val tried = exhaustedToday().joinToString(", ")
+                throw GeminiClient.DailyLimit("All Gemini models are at their free daily limit (${tried.ifEmpty { "none usable" }}). Google said: ${lastDaily?.message ?: "no model accepted the request"}")
+            }
             round++
             if (round >= 30) throw GeminiClient.Busy("Gemini has been busy for an hour. Please try again later.")
             update(bookId) { it.copy(stage = "Gemini is busy · trying again in 2 minutes") }
