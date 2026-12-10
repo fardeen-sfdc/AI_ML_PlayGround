@@ -126,6 +126,14 @@ object BookEngine {
         get() = prefs.getInt("geminiBatch", 4)
         set(v) { prefs.edit().putInt("geminiBatch", v.coerceIn(1, 6)).apply() }
 
+    /** Voice made online by Gemini TTS (needs the Gemini key). Overrides Matcha/system voices. */
+    var useGeminiVoice: Boolean
+        get() = prefs.getBoolean("geminiVoice", false)
+        set(v) { prefs.edit().putBoolean("geminiVoice", v).apply() }
+    var geminiVoiceName: String
+        get() = prefs.getString("geminiVoiceName", "Charon")!!
+        set(v) { prefs.edit().putString("geminiVoiceName", v).apply() }
+
     /** Urdu voice: the built-in Matcha voice (default) or the phone's system voice. */
     var useMatcha: Boolean
         get() = prefs.getBoolean("matchaVoice", true)
@@ -197,10 +205,11 @@ object BookEngine {
                 val t0 = SystemClock.elapsedRealtime()
 
                 val key = geminiKey
+                var tagged: String? = null
                 val (text, script) = if (key != null) {
                     update(bookId) { it.copy(workingPage = next, stage = "Gemini is reading page $next") }
-                    val tagged = cloudPage(bookId, book, pdf, renderer, next, ready, key)
-                    TaggedScript.plainText(tagged) to TaggedScript.toUtterances(tagged, book.genre)
+                    val t = cloudPage(bookId, book, pdf, renderer, next, ready, key).also { tagged = it }
+                    TaggedScript.plainText(t) to TaggedScript.toUtterances(t, book.genre)
                 } else {
                     update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
                     val bmp = renderer.render(pdf, next)
@@ -235,6 +244,17 @@ object BookEngine {
                 val (durationMs, offsets) = if (script.isEmpty()) {
                     Wav.write(audio, Pcm(24_000, 1, Wav.silence(600, 24_000)))
                     600L to emptyList()
+                } else if (useGeminiVoice && key != null && tagged != null) {
+                    update(bookId) { it.copy(stage = "Gemini is voicing page $next") }
+                    val pcm = geminiSpeak(bookId, GeminiClient(key), com.dastaan.bench.cloud.GeminiVoice.prompt(tagged!!, book.title))
+                    val samples = pcm + Wav.silence(500, 24_000)
+                    Wav.write(audio, Pcm(24_000, 1, samples))
+                    val ms = samples.size * 1000L / 24_000
+                    // No timing from Gemini: place each line by its share of the text, for the highlight.
+                    val total = script.sumOf { it.text.length }.coerceAtLeast(1)
+                    var acc = 0
+                    val offs = script.map { u -> (acc.toLong() * ms / total).also { acc += u.text.length } }
+                    ms to offs
                 } else {
                     val voice = if (useMatcha && matcha.isAvailable) matcha else null
                     val stats = PerformanceRenderer(tts, File(app.cacheDir, "clips"), voice)
@@ -357,6 +377,29 @@ object BookEngine {
             round++
             if (round >= 30) throw GeminiClient.Busy("Gemini has been busy for an hour. Please try again later.")
             update(bookId) { it.copy(stage = "Gemini is busy · trying again in 2 minutes") }
+            kotlinx.coroutines.delay(120_000)
+        }
+    }
+
+    /** Gemini TTS across the speech models this key may use; busy or used-up models are skipped. */
+    private suspend fun geminiSpeak(bookId: String, client: GeminiClient, prompt: String): ShortArray {
+        var round = 0
+        while (true) {
+            val skip = exhaustedToday() + (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet())
+            val models = runCatching { client.speechModels() }.getOrDefault(emptyList()).filter { it !in skip }
+            var busy = false
+            for (m in models) {
+                try {
+                    return client.speak(m, geminiVoiceName, prompt)
+                } catch (e: GeminiClient.Busy) { busy = true
+                } catch (e: GeminiClient.DailyLimit) { markExhausted(m)
+                } catch (e: GeminiClient.NoFreeTier) {
+                    prefs.edit().putStringSet("geminiNoFree", (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()) + m).apply()
+                } catch (e: GeminiClient.ApiError) { if (e.code !in setOf(400, 404, 429)) throw e }
+            }
+            if (!busy) throw GeminiClient.DailyLimit("The Gemini voice's free daily allowance is used up. The pages already voiced stay ready; voicing resumes after the reset.")
+            if (++round >= 30) throw GeminiClient.Busy("The Gemini voice has been busy for an hour. Please try again later.")
+            update(bookId) { it.copy(stage = "Gemini voice is busy · trying again in 2 minutes") }
             kotlinx.coroutines.delay(120_000)
         }
     }

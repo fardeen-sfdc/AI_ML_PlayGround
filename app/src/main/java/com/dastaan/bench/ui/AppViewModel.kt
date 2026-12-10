@@ -42,6 +42,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val geminiModel = mutableStateOf<String?>(null)
     val geminiModels = mutableStateOf<List<com.dastaan.bench.cloud.GeminiClient.Model>>(emptyList())
     val geminiStatus = mutableStateOf<String?>(null)
+    val geminiVoice = mutableStateOf(false)
+    val geminiVoiceName = mutableStateOf("Charon")
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
     val proofread = mutableStateOf(false)
@@ -60,6 +62,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         matcha.value = BookEngine.useMatcha
         geminiKeySet.value = BookEngine.geminiKey != null
         geminiModel.value = BookEngine.geminiModel
+        geminiVoice.value = BookEngine.useGeminiVoice
+        geminiVoiceName.value = BookEngine.geminiVoiceName
         arabicVoice.value = BookEngine.arabicVoiceName
         arabicMode.value = BookEngine.arabicMode
         proofread.value = BookEngine.proofread
@@ -101,7 +105,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setGeminiModel(id: String) { BookEngine.geminiModel = id; geminiModel.value = id; geminiStatus.value = "Pages will be read by $id." }
 
-    fun setMatcha(on: Boolean) { matcha.value = on; BookEngine.useMatcha = on }
+    fun setMatcha(on: Boolean) { matcha.value = on; BookEngine.useMatcha = on; if (on) setGeminiVoice(false) }
+    fun setGeminiVoice(on: Boolean) { geminiVoice.value = on; BookEngine.useGeminiVoice = on }
+    fun setGeminiVoiceName(n: String) { geminiVoiceName.value = n; BookEngine.geminiVoiceName = n; setGeminiVoice(true) }
     fun setUrduVoice(name: String) { urduVoice.value = name; BookEngine.urduVoiceName = name }
     fun setArabicVoice(name: String) { arabicVoice.value = name; BookEngine.arabicVoiceName = name }
     fun setArabicMode(m: ArabicMode) { arabicMode.value = m; BookEngine.arabicMode = m }

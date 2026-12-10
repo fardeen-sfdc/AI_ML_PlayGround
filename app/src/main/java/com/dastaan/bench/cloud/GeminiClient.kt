@@ -60,6 +60,59 @@ class GeminiClient(private val apiKey: String) {
         out.sortedWith(compareBy<Model> { if ("lite" in it.id) 1 else 0 }.thenByDescending { version(it.id) }.thenBy { it.id.length })
     }
 
+    /** Speech models (Gemini TTS) this key can use, newest first, Lite last. */
+    suspend fun speechModels(): List<String> = withContext(Dispatchers.IO) {
+        val (code, text) = call("GET", "models?pageSize=1000", null, 30_000)
+        if (code !in 200..299) throw ApiError(code, errorMessage(text))
+        val arr = JSONObject(text).optJSONArray("models") ?: JSONArray()
+        (0 until arr.length()).map { arr.getJSONObject(it).getString("name").removePrefix("models/") }
+            .filter { it.startsWith("gemini") && "tts" in it && "pro" !in it }
+            .sortedWith(compareBy<String> { if ("lite" in it) 1 else 0 }.thenByDescending { version(it) })
+    }
+
+    /**
+     * Gemini TTS: speaks [prompt] (directions + text) with a prebuilt voice.
+     * Returns 16-bit mono samples at 24 kHz.
+     */
+    suspend fun speak(model: String, voice: String, prompt: String): ShortArray = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", JSONObject()
+                .put("responseModalities", JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
+                    .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))))).toString()
+        var attempt = 0
+        while (true) {
+            attempt++
+            val (code, text) = try { call("POST", "models/$model:generateContent", body, 300_000) } catch (e: IOException) {
+                if (attempt >= 3) throw e
+                delay(5_000L * attempt); continue
+            }
+            if (code in 200..299) {
+                val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts") ?: throw ApiError(200, "Gemini returned no audio")
+                val out = java.io.ByteArrayOutputStream()
+                for (i in 0 until parts.length()) {
+                    val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: parts.getJSONObject(i).optJSONObject("inline_data") ?: continue
+                    out.write(Base64.decode(d.getString("data"), Base64.DEFAULT))
+                }
+                val bytes = out.toByteArray()
+                if (bytes.size < 4800) throw ApiError(200, "Gemini returned no audio")
+                val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                return@withContext ShortArray(bb.remaining()).also { bb.get(it) }
+            }
+            val msg = errorMessage(text)
+            when {
+                code == 429 && Regex("limit:\\s*0\\b").containsMatchIn(text) -> throw NoFreeTier(msg)
+                code == 429 && isDaily(text) -> throw DailyLimit(msg)
+                code == 429 && attempt < 3 -> delay(retryDelayMs(text) ?: (20_000L * attempt))
+                code == 503 || code == 500 -> throw Busy(msg)
+                else -> throw ApiError(code, msg)
+            }
+        }
+        @Suppress("UNREACHABLE_CODE") error("unreachable")
+    }
+
     private fun version(id: String): Double =
         Regex("gemini-(\\d+(?:\\.\\d+)?)").find(id)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
 
@@ -85,7 +138,6 @@ class GeminiClient(private val apiKey: String) {
                 code == 429 && Regex("limit:\\s*0\\b").containsMatchIn(text) -> throw NoFreeTier(msg)
                 code == 429 && isDaily(text) -> throw DailyLimit(msg)
                 // Per-minute limit: wait as told (at most twice).
-                // caller move to another model instead of waiting minutes on this one.
                 code == 429 && attempt < 3 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
                 // Overloaded: do not retry here, every refused request still counts against the
                 // free daily allowance. The caller moves on to another model.

@@ -148,8 +148,19 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                 GlassCard(Modifier.fillMaxWidth()) {
                     SectionLabel("Urdu voice")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Pill("Natural · Matcha (built in)", vm.matcha.value, { vm.setMatcha(true) })
-                        vm.urduVoices.forEachIndexed { i, v -> Pill("Google ${i + 1} · ${v.locale.country}", !vm.matcha.value && vm.urduVoice.value == v.name, { vm.setMatcha(false); vm.setUrduVoice(v.name) }) }
+                        if (vm.geminiKeySet.value) Pill("Expressive · Gemini (online)", vm.geminiVoice.value, { vm.setGeminiVoice(true) })
+                        Pill("Natural · Matcha (built in)", vm.matcha.value && !vm.geminiVoice.value, { vm.setMatcha(true) })
+                        vm.urduVoices.forEachIndexed { i, v -> Pill("Google ${i + 1} · ${v.locale.country}", !vm.geminiVoice.value && !vm.matcha.value && vm.urduVoice.value == v.name, { vm.setMatcha(false); vm.setGeminiVoice(false); vm.setUrduVoice(v.name) }) }
+                    }
+                    if (vm.geminiVoice.value) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Gemini narrator", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            com.dastaan.bench.cloud.GeminiVoice.voices.forEach { n -> Pill(n, vm.geminiVoiceName.value == n, { vm.setGeminiVoiceName(n) }) }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Free allowance: about 10 pages a day per Gemini speech model (around 40 pages a day in all). Voiced pages stay on the tablet.", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.height(6.dp))
                     Text("Matcha Urdu voice (Apache-2.0) with the Vocos vocoder, fully offline. Tap Re-read on a book to hear it.", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
