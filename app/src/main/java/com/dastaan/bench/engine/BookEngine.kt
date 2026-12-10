@@ -7,7 +7,11 @@ import android.speech.tts.Voice
 import com.dastaan.bench.audio.Pcm
 import com.dastaan.bench.audio.Wav
 import com.dastaan.bench.director.Director
+import com.dastaan.bench.director.TaggedScript
+import com.dastaan.bench.cloud.GeminiClient
+import com.dastaan.bench.cloud.GeminiReader
 import com.dastaan.bench.director.Genre
+import com.dastaan.bench.library.Book
 import com.dastaan.bench.library.BookStore
 import com.dastaan.bench.library.ReadyPage
 import com.dastaan.bench.llm.GemmaEngine
@@ -111,6 +115,17 @@ object BookEngine {
         get() = prefs.getBoolean("proofread_extra", false)
         set(v) { prefs.edit().putBoolean("proofread_extra", v).apply() }
 
+    /** Gemini API key (Google AI Studio). When set, pages are read online by Gemini. */
+    var geminiKey: String?
+        get() = prefs.getString("geminiKey", null)?.takeIf { it.isNotBlank() }
+        set(v) { prefs.edit().putString("geminiKey", v?.trim()).remove("geminiModel").apply() }
+    var geminiModel: String?
+        get() = prefs.getString("geminiModel", null)
+        set(v) { prefs.edit().putString("geminiModel", v).apply() }
+    var geminiPagesPerRequest: Int
+        get() = prefs.getInt("geminiBatch", 3)
+        set(v) { prefs.edit().putInt("geminiBatch", v.coerceIn(1, 6)).apply() }
+
     /** Urdu voice: the built-in Matcha voice (default) or the phone's system voice. */
     var useMatcha: Boolean
         get() = prefs.getBoolean("matchaVoice", true)
@@ -159,8 +174,10 @@ object BookEngine {
                 runCatching { gemma.load(modelPath!!, useGpu = true) }
                     .recoverCatching { gemma.load(modelPath!!, useGpu = false) }
             }
-            update(bookId) { it.copy(stage = "Loading the Urdu reader") }
-            ocrEngine.load()
+            if (geminiKey == null) {
+                update(bookId) { it.copy(stage = "Loading the Urdu reader") }
+                ocrEngine.load()
+            }
             if (!tts.awaitReady()) error("Text-to-speech engine did not start")
             val urdu = pickVoice(tts.voices(setOf("ur")), urduVoiceName)
             val arabic = pickVoice(tts.voices(setOf("ar")), arabicVoiceName)
@@ -179,31 +196,39 @@ object BookEngine {
                     ?: break
                 val t0 = SystemClock.elapsedRealtime()
 
-                update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
-                val bmp = renderer.render(pdf, next)
-                // UTRNet (built for printed Nastaliq) finds and reads every line.
-                val ocr = ocrEngine.recognize(bmp)
-                bmp.recycle()
+                val key = geminiKey
+                val (text, script) = if (key != null) {
+                    update(bookId) { it.copy(workingPage = next, stage = "Gemini is reading page $next") }
+                    val tagged = cloudPage(bookId, book, pdf, renderer, next, ready, key)
+                    TaggedScript.plainText(tagged) to TaggedScript.toUtterances(tagged, book.genre)
+                } else {
+                    update(bookId) { it.copy(workingPage = next, stage = "Reading page $next") }
+                    val bmp = renderer.render(pdf, next)
+                    // UTRNet (built for printed Nastaliq) finds and reads every line.
+                    val ocr = ocrEngine.recognize(bmp)
+                    bmp.recycle()
 
-                // Separate words the reader ran together, using common words and the book's own words.
-                val vocab = loadVocab(bookId)
-                val bookWords = vocab.snapshot.filter { it.value >= 2 && it.key.length >= 3 }.keys
-                var text = com.dastaan.bench.text.WordSplit.split(ocr, bookWords)
-                // Pull misreadings towards words this book uses often (حرت → حضرت), never towards real words.
-                val lexicon = com.dastaan.bench.text.Lexicon.get(app)
-                text = com.dastaan.bench.text.BookCorrector.correct(text, vocab.snapshot) { it in lexicon }.text
-                if (proofread && gemma.isLoaded && text.isNotBlank()) {
-                    update(bookId) { it.copy(stage = "Proof-reading page $next") }
-                    val g = gemma.generate(proofPrompt(text, book.title), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
-                    // Each corrected word is judged on its own: kept if it still looks like the printed word.
-                    if (g.text.isNotBlank()) text = com.dastaan.bench.text.WordMerge.merge(text, g.text).text
+                    // Separate words the reader ran together, using common words and the book's own words.
+                    val vocab = loadVocab(bookId)
+                    val bookWords = vocab.snapshot.filter { it.value >= 2 && it.key.length >= 3 }.keys
+                    var text = com.dastaan.bench.text.WordSplit.split(ocr, bookWords)
+                    // Pull misreadings towards words this book uses often (حرت → حضرت), never towards real words.
+                    val lexicon = com.dastaan.bench.text.Lexicon.get(app)
+                    text = com.dastaan.bench.text.BookCorrector.correct(text, vocab.snapshot) { it in lexicon }.text
+                    if (proofread && gemma.isLoaded && text.isNotBlank()) {
+                        update(bookId) { it.copy(stage = "Proof-reading page $next") }
+                        val g = gemma.generate(proofPrompt(text, book.title), maxChars = text.length * 2 + 300, timeoutMs = 180_000)
+                        // Each corrected word is judged on its own: kept if it still looks like the printed word.
+                        if (g.text.isNotBlank()) text = com.dastaan.bench.text.WordMerge.merge(text, g.text).text
+                    }
+                    vocab.learn(text)
+                    store.vocabFile(bookId).writeText(vocab.toJson())
+
+                    update(bookId) { it.copy(stage = "Directing page $next") }
+                    val director = Director(if (book.genre == Genre.STORY && gemma.isLoaded) gemma else null, book.genre)
+                    text to director.direct(text).utterances
+
                 }
-                vocab.learn(text)
-                store.vocabFile(bookId).writeText(vocab.toJson())
-
-                update(bookId) { it.copy(stage = "Directing page $next") }
-                val director = Director(if (book.genre == Genre.STORY && gemma.isLoaded) gemma else null, book.genre)
-                val script = director.direct(text).utterances
 
                 update(bookId) { it.copy(stage = "Voicing page $next") }
                 val audio = store.audioFile(bookId, next)
@@ -232,9 +257,50 @@ object BookEngine {
             update(bookId) { it.copy(running = false, workingPage = null, stage = "All pages ready") }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (d: GeminiClient.DailyLimit) {
+            update(bookId) {
+                it.copy(running = false, workingPage = null, stage = "Paused: Gemini's free daily limit is used up",
+                    error = "Gemini's free daily limit is used up. It resets at 1:30 pm (India time); tap Continue after that.")
+            }
         } catch (t: Throwable) {
             update(bookId) { it.copy(running = false, workingPage = null, stage = "Stopped", error = t.message ?: t.toString()) }
         }
+    }
+
+    private fun geminiDir(bookId: String) = File(store.dir(bookId), "gemini").apply { mkdirs() }
+    private fun geminiFile(bookId: String, page: Int) = File(geminiDir(bookId), "p_%04d.txt".format(page))
+
+    /** Picks a model once: the user's choice, else the best one the key can use. */
+    private suspend fun model(client: GeminiClient): String =
+        geminiModel ?: client.models().firstOrNull()?.id?.also { geminiModel = it } ?: error("This API key cannot use any Gemini text model")
+
+    /**
+     * Tagged text of [page]. Reads a few pages per request (saves the daily request allowance) and
+     * keeps Gemini's text on the tablet, so a page is never sent twice, even after Re-read.
+     */
+    private suspend fun cloudPage(bookId: String, book: Book, pdf: Uri, renderer: PageRenderer, page: Int, ready: Set<Int>, key: String): String {
+        geminiFile(bookId, page).takeIf { it.exists() }?.let { return it.readText() }
+        val client = GeminiClient(key)
+        val batch = (page..book.pageCount).takeWhile { it - page < geminiPagesPerRequest }
+            .takeWhile { it == page || (it !in ready && !geminiFile(bookId, it).exists()) }
+        val jpegs = batch.map { p -> renderer.render(pdf, p).let { b -> GeminiReader.jpeg(b).also { b.recycle() } } }
+        var m = model(client)
+        val reply = try {
+            client.generate(m, GeminiReader.prompt(book.title, batch.first(), batch.size), jpegs)
+        } catch (e: GeminiClient.ApiError) {
+            if (e.code !in setOf(400, 403, 404)) throw e
+            // The saved model may be gone or not allowed for this key: pick again once.
+            geminiModel = null; m = model(client)
+            client.generate(m, GeminiReader.prompt(book.title, batch.first(), batch.size), jpegs)
+        }
+        val pages = GeminiReader.splitPages(reply.text, batch.first(), batch.size)
+        pages.forEach { (p, t) -> geminiFile(bookId, p).writeText(t) }
+        File(geminiDir(bookId), "usage.log").appendText("${System.currentTimeMillis()} $m pages=${batch.first()}-${batch.last()} in=${reply.inputTokens} out=${reply.outputTokens}\n")
+        return pages[page] ?: if (batch.size > 1) {
+            // Reply did not mark this page clearly: ask for it alone.
+            val single = client.generate(m, GeminiReader.prompt(book.title, page, 1), listOf(jpegs.first()))
+            GeminiReader.splitPages(single.text, page, 1)[page].orEmpty().also { geminiFile(bookId, page).writeText(it) }
+        } else ""
     }
 
     private fun loadVocab(bookId: String): com.dastaan.bench.text.BookVocabulary =

@@ -15,6 +15,8 @@ object ProsodyMap {
         "angry" to Prosody(1.10f, 1.05f, 250, 3f),
         "fear" to Prosody(0.95f, 1.02f, 600, -5f),
         "suspense" to Prosody(0.90f, 0.97f, 1200, -2f),
+        "solemn" to Prosody(0.88f, 0.96f, 850, -1f),
+        "poetry" to Prosody(0.82f, 1.00f, 900),
     )
 
     fun of(style: String): Prosody = map[style] ?: map.getValue("calm")

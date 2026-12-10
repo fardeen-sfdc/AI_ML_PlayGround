@@ -38,6 +38,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val arabicVoices = mutableStateListOf<Voice>()
     val urduVoice = mutableStateOf<String?>(null)
     val matcha = mutableStateOf(true)
+    val geminiKeySet = mutableStateOf(BookEngine.geminiKey != null)
+    val geminiModel = mutableStateOf(BookEngine.geminiModel)
+    val geminiModels = mutableStateOf<List<com.dastaan.bench.cloud.GeminiClient.Model>>(emptyList())
+    val geminiStatus = mutableStateOf<String?>(null)
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
     val proofread = mutableStateOf(false)
@@ -70,6 +74,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (arabicVoice.value == null) arabicVoice.value = ar.firstOrNull()?.name
         }
     }
+
+    fun saveGeminiKey(key: String) {
+        BookEngine.geminiKey = key.ifBlank { null }
+        geminiKeySet.value = BookEngine.geminiKey != null
+        geminiModel.value = null
+        if (geminiKeySet.value) testGemini() else geminiStatus.value = "Key removed: pages are read offline by UTRNet."
+    }
+
+    fun testGemini() {
+        val key = BookEngine.geminiKey ?: return
+        geminiStatus.value = "Checking the key…"
+        viewModelScope.launch {
+            runCatching { com.dastaan.bench.cloud.GeminiClient(key).models() }
+                .onSuccess { list ->
+                    geminiModels.value = list.take(6)
+                    if (BookEngine.geminiModel == null || list.none { it.id == BookEngine.geminiModel }) BookEngine.geminiModel = list.firstOrNull()?.id
+                    geminiModel.value = BookEngine.geminiModel
+                    geminiStatus.value = if (list.isEmpty()) "The key works, but no Gemini text model is available to it." else "Key works. Pages will be read by ${geminiModel.value}."
+                }
+                .onFailure { geminiStatus.value = "Key check failed: ${it.message}" }
+        }
+    }
+
+    fun setGeminiModel(id: String) { BookEngine.geminiModel = id; geminiModel.value = id; geminiStatus.value = "Pages will be read by $id." }
 
     fun setMatcha(on: Boolean) { matcha.value = on; BookEngine.useMatcha = on }
     fun setUrduVoice(name: String) { urduVoice.value = name; BookEngine.urduVoiceName = name }

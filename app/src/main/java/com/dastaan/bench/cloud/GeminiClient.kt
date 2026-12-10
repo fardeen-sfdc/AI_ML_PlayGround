@@ -1,0 +1,120 @@
+package com.dastaan.bench.cloud
+
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Minimal Gemini API client (generativelanguage.googleapis.com), using the user's own API key. */
+class GeminiClient(private val apiKey: String) {
+
+    class DailyLimit(message: String) : IOException(message)
+    class ApiError(val code: Int, message: String) : IOException(message)
+
+    data class Model(val id: String, val displayName: String)
+    data class Reply(val text: String, val inputTokens: Int, val outputTokens: Int, val model: String)
+
+    private val base = "https://generativelanguage.googleapis.com/v1beta"
+
+    private fun call(method: String, path: String, body: String?, timeoutMs: Int = 240_000): Pair<Int, String> {
+        val c = URL("$base/$path").openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 20_000
+        c.readTimeout = timeoutMs
+        c.setRequestProperty("x-goog-api-key", apiKey)
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        c.disconnect()
+        return code to text
+    }
+
+    /** Text models this key can use, best first (newest Pro, then newest Flash). */
+    suspend fun models(): List<Model> = withContext(Dispatchers.IO) {
+        val (code, text) = call("GET", "models?pageSize=1000", null, 30_000)
+        if (code !in 200..299) throw ApiError(code, errorMessage(text))
+        val arr = JSONObject(text).optJSONArray("models") ?: JSONArray()
+        val out = ArrayList<Model>()
+        for (i in 0 until arr.length()) {
+            val m = arr.getJSONObject(i)
+            val id = m.getString("name").removePrefix("models/")
+            val methods = m.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
+            if ("generateContent" !in methods) continue
+            if (!id.startsWith("gemini")) continue
+            if (listOf("tts", "image", "embedding", "live", "audio", "lite", "robotics", "computer").any { it in id }) continue
+            out += Model(id, m.optString("displayName", id))
+        }
+        out.sortedWith(compareByDescending<Model> { rank(it.id) }.thenByDescending { version(it.id) }.thenBy { it.id.length })
+    }
+
+    private fun version(id: String): Double =
+        Regex("gemini-(\\d+(?:\\.\\d+)?)").find(id)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+
+    private fun rank(id: String): Int = when {
+        "pro" in id -> 2
+        "flash" in id -> 1
+        else -> 0
+    }
+
+    private fun errorMessage(text: String): String =
+        runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrDefault(text.take(300))
+
+    /** Sends a prompt plus JPEG images. Waits and retries on per-minute limits and overload. */
+    suspend fun generate(model: String, prompt: String, jpegs: List<ByteArray>): Reply = withContext(Dispatchers.IO) {
+        val parts = JSONArray().put(JSONObject().put("text", prompt))
+        for (j in jpegs) parts.put(JSONObject().put("inline_data", JSONObject()
+            .put("mime_type", "image/jpeg").put("data", Base64.encodeToString(j, Base64.NO_WRAP))))
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts))).toString()
+        var attempt = 0
+        while (true) {
+            attempt++
+            val (code, text) = try { call("POST", "models/$model:generateContent", body) } catch (e: IOException) {
+                if (attempt >= 4) throw e
+                delay(5_000L * attempt); continue
+            }
+            if (code in 200..299) return@withContext parse(text, model)
+            val msg = errorMessage(text)
+            when {
+                code == 429 && isDaily(text) -> throw DailyLimit(msg)
+                (code == 429 || code == 503 || code == 500) && attempt < 6 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
+                else -> throw ApiError(code, msg)
+            }
+        }
+        @Suppress("UNREACHABLE_CODE") error("unreachable")
+    }
+
+    private fun isDaily(text: String) = text.contains("PerDay", ignoreCase = true) || text.contains("per day", ignoreCase = true)
+
+    private fun retryDelayMs(text: String): Long? =
+        Regex("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { (it * 1000).toLong() + 1_000 }
+
+    private fun parse(text: String, model: String): Reply {
+        val j = JSONObject(text)
+        val sb = StringBuilder()
+        val cands = j.optJSONArray("candidates") ?: JSONArray()
+        if (cands.length() > 0) {
+            val parts = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+            for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                if (p.optBoolean("thought", false)) continue
+                sb.append(p.optString("text", ""))
+            }
+        }
+        if (sb.isBlank()) {
+            val reason = j.optJSONObject("promptFeedback")?.optString("blockReason")
+                ?: cands.optJSONObject(0)?.optString("finishReason") ?: "empty reply"
+            throw ApiError(200, "Gemini returned no text ($reason)")
+        }
+        val u = j.optJSONObject("usageMetadata")
+        return Reply(sb.toString(), u?.optInt("promptTokenCount") ?: 0, u?.optInt("candidatesTokenCount") ?: 0, model)
+    }
+}

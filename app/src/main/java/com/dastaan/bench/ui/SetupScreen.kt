@@ -22,7 +22,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +58,45 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
 
                 GlassCard(Modifier.fillMaxWidth()) {
-                    SectionLabel("Urdu reader")
+                    SectionLabel("Online reading · Gemini")
+                    if (vm.geminiKeySet.value) StatusBadge("Gemini reads the pages", DS.Mint) else StatusBadge("Off · pages read offline", DS.TextDim)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Paste your free API key from aistudio.google.com (Get API key). Pages are sent to Google once; the text is kept on this tablet and the audio is made here.",
+                        color = DS.TextDim, style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    var keyText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = keyText, onValueChange = { keyText = it.trim() },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        placeholder = { Text(if (vm.geminiKeySet.value) "Key saved · paste a new one to replace" else "AIza…", color = DS.TextDim) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = DS.Text, unfocusedTextColor = DS.Text,
+                            focusedBorderColor = DS.Violet, unfocusedBorderColor = DS.Stroke, cursorColor = DS.Cyan,
+                        ),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GradientButton("Save key", { vm.saveGeminiKey(keyText); keyText = "" }, enabled = keyText.length > 20)
+                        if (vm.geminiKeySet.value) GhostButton("Test", { vm.testGemini() })
+                        if (vm.geminiKeySet.value) GhostButton("Remove", { vm.saveGeminiKey("") })
+                    }
+                    vm.geminiStatus.value?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (vm.geminiModels.value.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            vm.geminiModels.value.forEach { m -> Pill(m.displayName, vm.geminiModel.value == m.id, { vm.setGeminiModel(m.id) }) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    SectionLabel("Offline reader (used without a key)")
                     StatusBadge("Built in · UTRNet", DS.Mint)
                     Spacer(Modifier.height(10.dp))
                     Text(
