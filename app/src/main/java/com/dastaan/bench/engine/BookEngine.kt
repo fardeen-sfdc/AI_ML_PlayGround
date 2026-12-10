@@ -284,23 +284,48 @@ object BookEngine {
         val batch = (page..book.pageCount).takeWhile { it - page < geminiPagesPerRequest }
             .takeWhile { it == page || (it !in ready && !geminiFile(bookId, it).exists()) }
         val jpegs = batch.map { p -> renderer.render(pdf, p).let { b -> GeminiReader.jpeg(b).also { b.recycle() } } }
-        var m = model(client)
-        val reply = try {
-            client.generate(m, GeminiReader.prompt(book.title, batch.first(), batch.size), jpegs)
-        } catch (e: GeminiClient.ApiError) {
-            if (e.code !in setOf(400, 403, 404)) throw e
-            // The saved model may be gone or not allowed for this key: pick again once.
-            geminiModel = null; m = model(client)
-            client.generate(m, GeminiReader.prompt(book.title, batch.first(), batch.size), jpegs)
-        }
+        val prompt = GeminiReader.prompt(book.title, batch.first(), batch.size)
+        val (reply, m) = askWithFallback(bookId, client, prompt, jpegs)
         val pages = GeminiReader.splitPages(reply.text, batch.first(), batch.size)
         pages.forEach { (p, t) -> geminiFile(bookId, p).writeText(t) }
         File(geminiDir(bookId), "usage.log").appendText("${System.currentTimeMillis()} $m pages=${batch.first()}-${batch.last()} in=${reply.inputTokens} out=${reply.outputTokens}\n")
         return pages[page] ?: if (batch.size > 1) {
             // Reply did not mark this page clearly: ask for it alone.
-            val single = client.generate(m, GeminiReader.prompt(book.title, page, 1), listOf(jpegs.first()))
+            val single = askWithFallback(bookId, client, GeminiReader.prompt(book.title, page, 1), listOf(jpegs.first())).first
             GeminiReader.splitPages(single.text, page, 1)[page].orEmpty().also { geminiFile(bookId, page).writeText(it) }
         } else ""
+    }
+
+    /**
+     * Asks the chosen model; if Google says it is overloaded, tries the next best models. If every
+     * model is busy, waits 2 minutes and tries again (for up to an hour) instead of stopping the book.
+     */
+    private suspend fun askWithFallback(bookId: String, client: GeminiClient, prompt: String, jpegs: List<ByteArray>): Pair<GeminiClient.Reply, String> {
+        var round = 0
+        while (true) {
+            val chosen = model(client)
+            val others = runCatching { client.models().map { it.id } }.getOrDefault(emptyList()).filter { it != chosen }.take(3)
+            var daily: GeminiClient.DailyLimit? = null
+            for (m in listOf(chosen) + others) {
+                try {
+                    if (m != chosen) update(bookId) { it.copy(stage = "Gemini ($chosen) is busy · trying $m") }
+                    return client.generate(m, prompt, jpegs) to m
+                } catch (e: GeminiClient.Busy) {
+                    continue
+                } catch (e: GeminiClient.DailyLimit) {
+                    // Each model has its own daily allowance (some have none on the free tier): try the next.
+                    daily = e; continue
+                } catch (e: GeminiClient.ApiError) {
+                    if (e.code in setOf(400, 403, 404) && m == chosen) { geminiModel = null; continue }
+                    if (m != chosen) continue else throw e
+                }
+            }
+            daily?.let { throw it }
+            round++
+            if (round >= 30) throw GeminiClient.Busy("Gemini has been busy for an hour. Please try again later.")
+            update(bookId) { it.copy(stage = "Gemini is busy · trying again in 2 minutes") }
+            kotlinx.coroutines.delay(120_000)
+        }
     }
 
     private fun loadVocab(bookId: String): com.dastaan.bench.text.BookVocabulary =

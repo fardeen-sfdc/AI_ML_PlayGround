@@ -15,6 +15,7 @@ class GeminiClient(private val apiKey: String) {
 
     class DailyLimit(message: String) : IOException(message)
     class ApiError(val code: Int, message: String) : IOException(message)
+    class Busy(message: String) : IOException(message)
 
     data class Model(val id: String, val displayName: String)
     data class Reply(val text: String, val inputTokens: Int, val outputTokens: Int, val model: String)
@@ -85,7 +86,11 @@ class GeminiClient(private val apiKey: String) {
             val msg = errorMessage(text)
             when {
                 code == 429 && isDaily(text) -> throw DailyLimit(msg)
-                (code == 429 || code == 503 || code == 500) && attempt < 6 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
+                // Per-minute limit: wait as told. Overloaded model: two quick retries, then let the
+                // caller move to another model instead of waiting minutes on this one.
+                code == 429 && attempt < 5 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
+                (code == 503 || code == 500) && attempt < 3 -> delay(8_000L * attempt)
+                code == 503 || code == 500 -> throw Busy(msg)
                 else -> throw ApiError(code, msg)
             }
         }
