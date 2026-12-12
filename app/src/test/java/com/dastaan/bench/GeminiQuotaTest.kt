@@ -40,8 +40,9 @@ class GeminiQuotaTest {
         val q = GeminiQuota(MemPrefs())
         repeat(3) { q.record("gemini-4-hydrogen") }
         repeat(14) { q.record("gemini-3.8-flash") }
-        // The least-used non-Lite model comes first; Lite (500/day) only after the others.
-        assertEquals(listOf("gemini-3.6-flash", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"), q.order(models, null, emptySet()))
+        // The least-used non-Lite model comes first, Lite (500/day) after the others; 3.8 Flash had
+        // 14 requests this very minute (over its 5 per minute), so it goes to the back for now.
+        assertEquals(listOf("gemini-3.6-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash"), q.order(models, null, emptySet()))
     }
 
     @Test fun limitsAndFullModels() {
