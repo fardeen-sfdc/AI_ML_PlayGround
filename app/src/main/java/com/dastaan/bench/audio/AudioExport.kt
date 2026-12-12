@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.io.File
+import java.nio.ByteOrder
 
 /**
  * Joins page recordings into one M4A (AAC, mono, 24 kHz, 64 kbps): about 0.5 MB per minute, so a
@@ -30,58 +31,69 @@ object AudioExport {
         var track = -1
         var muxing = false
         val info = MediaCodec.BufferInfo()
-        var samplesIn = 0L
 
-        fun drain(endOfStream: Boolean) {
-            while (true) {
-                val idx = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
-                when {
-                    idx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
-                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        track = muxer.addTrack(codec.outputFormat); muxer.start(); muxing = true
+        // Samples come page by page, each page followed by a short gap.
+        var pageIdx = 0
+        var cur = ShortArray(0)
+        var pos = 0
+        fun nextChunk(max: Int): ShortArray? {
+            while (pos >= cur.size) {
+                if (pageIdx >= pages.size) return null
+                val mono = Wav.conform(Wav.read(pages[pageIdx]), RATE)
+                cur = if (pageIdx < pages.lastIndex) mono + Wav.silence(PAGE_GAP_MS, RATE) else mono
+                pos = 0
+                pageIdx++
+                onPage(pageIdx)
+            }
+            val n = minOf(max, cur.size - pos)
+            return cur.copyOfRange(pos, pos + n).also { pos += n }
+        }
+
+        var samplesIn = 0L
+        var inputDone = false
+        var outputDone = false
+        var idle = 0
+        try {
+            while (!outputDone) {
+                var progressed = false
+                if (!inputDone) {
+                    val idx = codec.dequeueInputBuffer(10_000)
+                    if (idx >= 0) {
+                        val buf = codec.getInputBuffer(idx)!!.order(ByteOrder.nativeOrder())
+                        buf.clear()
+                        val chunk = nextChunk(buf.capacity() / 2)
+                        val pts = samplesIn * 1_000_000L / RATE
+                        if (chunk == null) {
+                            codec.queueInputBuffer(idx, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            buf.asShortBuffer().put(chunk)
+                            codec.queueInputBuffer(idx, 0, chunk.size * 2, pts, 0)
+                            samplesIn += chunk.size
+                        }
+                        progressed = true
                     }
-                    idx >= 0 -> {
-                        val buf = codec.getOutputBuffer(idx)!!
+                }
+                val o = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        track = muxer.addTrack(codec.outputFormat); muxer.start(); muxing = true; progressed = true
+                    }
+                    o >= 0 -> {
+                        val buf = codec.getOutputBuffer(o)!!
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
                         if (info.size > 0 && muxing) {
                             buf.position(info.offset); buf.limit(info.offset + info.size)
                             muxer.writeSampleData(track, buf, info)
                         }
-                        codec.releaseOutputBuffer(idx, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                        progressed = true
                     }
                 }
+                idle = if (progressed) 0 else idle + 1
+                check(idle < 1_000) { "The audio encoder stopped responding" }   // about 20 s without progress
             }
-        }
-
-        fun feed(samples: ShortArray, last: Boolean) {
-            var pos = 0
-            while (pos < samples.size || last) {
-                val idx = codec.dequeueInputBuffer(10_000)
-                if (idx < 0) { drain(false); continue }
-                val buf = codec.getInputBuffer(idx)!!
-                buf.clear()
-                val n = minOf(samples.size - pos, buf.capacity() / 2)
-                for (i in 0 until n) buf.putShort(samples[pos + i])
-                val pts = samplesIn * 1_000_000L / RATE
-                pos += n; samplesIn += n
-                val eos = last && pos >= samples.size
-                codec.queueInputBuffer(idx, 0, n * 2, pts, if (eos) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
-                drain(false)
-                if (eos) break
-            }
-        }
-
-        try {
-            pages.forEachIndexed { i, f ->
-                val pcm = Wav.read(f)
-                val mono = Wav.conform(pcm, RATE)
-                val isLast = i == pages.lastIndex
-                feed(if (isLast) mono else mono + Wav.silence(PAGE_GAP_MS, RATE), isLast)
-                onPage(i + 1)
-            }
-            if (pages.isEmpty()) feed(Wav.silence(100, RATE), true)
-            drain(true)
         } finally {
             runCatching { codec.stop() }; codec.release()
             runCatching { if (muxing) muxer.stop() }; muxer.release()
