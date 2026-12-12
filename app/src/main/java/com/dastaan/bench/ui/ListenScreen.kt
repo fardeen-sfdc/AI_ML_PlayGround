@@ -174,6 +174,28 @@ fun ListenScreen(vm: AppViewModel, bookId: String, onBack: () -> Unit) {
                 }
 
                 Spacer(Modifier.height(28.dp))
+                SectionLabel("Download audio")
+                val save = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/mp4"),
+                ) { uri -> if (uri != null) vm.exportAudio(bookId, uri) }
+                val voiced = prod.ready.size
+                Text(
+                    if (voiced == 0) "Nothing voiced yet. You can download as soon as the first page is ready."
+                    else "$voiced pages voiced so far (${vm.ranges(prod.ready.sorted())}). Download them now as one audio file, or later when more are ready.",
+                    color = DS.TextDim, style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                GradientButton(
+                    if (vm.exporting.value) "Preparing…" else "Download $voiced pages (M4A)",
+                    { save.launch(vm.exportFileName(bookId)) },
+                    enabled = voiced > 0 && !vm.exporting.value,
+                )
+                vm.exportStatus.value?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
+                }
+
+                Spacer(Modifier.height(28.dp))
                 SectionLabel("Book")
                 var confirm by remember { mutableStateOf<String?>(null) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

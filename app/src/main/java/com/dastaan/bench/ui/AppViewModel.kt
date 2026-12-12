@@ -43,6 +43,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val geminiModels = mutableStateOf<List<com.dastaan.bench.cloud.GeminiClient.Model>>(emptyList())
     val geminiStatus = mutableStateOf<String?>(null)
     val geminiVoice = mutableStateOf(false)
+    /** Progress or result of the last audio download, shown on the Listen screen. */
+    val exportStatus = mutableStateOf<String?>(null)
+    val exporting = mutableStateOf(false)
     val geminiVoiceName = mutableStateOf("Charon")
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
@@ -179,6 +182,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Re-reads the whole book with the current settings (keeps the listening position). */
+    /** Page ranges as text: [1,2,3,7,8] -> "1–3, 7–8". */
+    fun ranges(pages: List<Int>): String {
+        if (pages.isEmpty()) return ""
+        val out = ArrayList<String>(); var a = pages[0]; var b = a
+        for (p in pages.drop(1)) { if (p == b + 1) b = p else { out += if (a == b) "$a" else "$a–$b"; a = p; b = p } }
+        out += if (a == b) "$a" else "$a–$b"
+        return out.joinToString(", ")
+    }
+
+    fun exportFileName(bookId: String): String {
+        val book = BookEngine.store.get(bookId) ?: return "Dastaan.m4a"
+        val pages = BookEngine.store.readyPages(bookId).sorted()
+        val title = book.title.replace(Regex("[\\\\/:*?\"<>|#&']"), " ").trim().ifEmpty { "Dastaan" }
+        val span = if (pages.isEmpty()) "" else " - pages ${pages.first()}-${pages.last()}"
+        return "$title$span.m4a"
+    }
+
+    /** Joins every page voiced so far into one M4A and saves it where the user chose. */
+    fun exportAudio(bookId: String, target: android.net.Uri) {
+        if (exporting.value) return
+        val ctx = getApplication<Application>()
+        val pages = BookEngine.store.readyPages(bookId).sorted()
+        if (pages.isEmpty()) { exportStatus.value = "No pages are voiced yet."; return }
+        exporting.value = true
+        exportStatus.value = "Preparing the download: 0 of ${pages.size} pages"
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val tmp = java.io.File(ctx.cacheDir, "export.m4a")
+            runCatching {
+                val ms = com.dastaan.bench.audio.AudioExport.export(pages.map { BookEngine.store.audioFile(bookId, it) }, tmp) { done ->
+                    exportStatus.value = "Preparing the download: $done of ${pages.size} pages"
+                }
+                ctx.contentResolver.openOutputStream(target, "w")!!.use { o -> tmp.inputStream().use { it.copyTo(o, 1 shl 16) } }
+                val mb = tmp.length() / 1_000_000.0
+                "Saved pages ${ranges(pages)} · ${ms / 60_000} min ${(ms / 1000) % 60} s · ${"%.1f".format(mb)} MB"
+            }.onSuccess { exportStatus.value = it }
+                .onFailure { exportStatus.value = "Download failed: ${it.message}" }
+            tmp.delete()
+            exporting.value = false
+        }
+    }
+
     fun rereadBook(bookId: String) {
         BookEngine.stopProducing()
         command(PlayerCommand.Pause)
