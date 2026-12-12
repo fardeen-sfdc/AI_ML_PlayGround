@@ -22,6 +22,10 @@ object GeminiVoice {
         } + if (tag == "QUOTE") ", as the person speaking" else ""
     }
 
+    /** Fallback when the directed prompt gives no audio: one short instruction, then the text. */
+    fun plainPrompt(text: String): String =
+        "Read the following Urdu text aloud, slowly and clearly, as a warm, respectful audiobook narrator:\n\n$text"
+
     fun prompt(tagged: String, title: String): String {
         val lines = TaggedScript.parse(tagged)
         return buildString {

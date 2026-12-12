@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshUsage() }
     val pickModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importModel(uri)
     }
@@ -90,7 +91,15 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                     if (vm.geminiModels.value.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Pill("Auto · share fairly", vm.geminiModel.value == null, { vm.setGeminiModel(null) })
                             vm.geminiModels.value.forEach { m -> Pill(m.displayName, vm.geminiModel.value == m.id, { vm.setGeminiModel(m.id) }) }
+                        }
+                    }
+                    if (vm.geminiUsage.value.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Used today (free allowance, resets 1:30 pm India time)", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
+                        vm.geminiUsage.value.forEach { u ->
+                            Text("${u.model}   ${u.used} / ${u.limit}", color = if (u.used >= u.limit) DS.Amber else DS.Text, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

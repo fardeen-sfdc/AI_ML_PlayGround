@@ -98,15 +98,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { com.dastaan.bench.cloud.GeminiClient(key).models() }
                 .onSuccess { list ->
                     geminiModels.value = list.take(6)
-                    if (BookEngine.geminiModel == null || list.none { it.id == BookEngine.geminiModel }) BookEngine.geminiModel = list.firstOrNull()?.id
+                    if (list.none { it.id == BookEngine.geminiModel }) BookEngine.geminiModel = null
                     geminiModel.value = BookEngine.geminiModel
-                    geminiStatus.value = if (list.isEmpty()) "The key works, but no Gemini text model is available to it." else "Key works. Pages will be read by ${geminiModel.value}."
+                    geminiStatus.value = if (list.isEmpty()) "The key works, but no Gemini text model is available to it."
+                        else "Key works. " + (geminiModel.value?.let { "Pages will be read by $it first." } ?: "Pages are shared fairly across the free models.")
+                    refreshUsage()
                 }
                 .onFailure { geminiStatus.value = "Key check failed: ${it.message}" }
         }
     }
 
-    fun setGeminiModel(id: String) { BookEngine.geminiModel = id; geminiModel.value = id; geminiStatus.value = "Pages will be read by $id." }
+    fun setGeminiModel(id: String?) {
+        BookEngine.geminiModel = id; geminiModel.value = id
+        geminiStatus.value = id?.let { "Pages will be read by $it first, then the others." } ?: "Pages are shared fairly across the free models."
+    }
+
+    /** Today's free-tier use per model, for Setup. */
+    val geminiUsage = mutableStateOf<List<com.dastaan.bench.cloud.GeminiQuota.Usage>>(emptyList())
+    fun refreshUsage() {
+        val key = BookEngine.geminiKey ?: return
+        viewModelScope.launch {
+            val c = com.dastaan.bench.cloud.GeminiClient(key)
+            val ids = runCatching { c.models().map { it.id } + c.speechModels() }.getOrDefault(emptyList())
+            val skip = BookEngine.prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()
+            geminiUsage.value = BookEngine.quota.summary(ids.filter { it !in skip })
+        }
+    }
 
     fun setMatcha(on: Boolean) { matcha.value = on; BookEngine.useMatcha = on; if (on) setGeminiVoice(false) }
     fun setGeminiVoice(on: Boolean) { geminiVoice.value = on; BookEngine.useGeminiVoice = on }

@@ -89,15 +89,23 @@ class GeminiClient(private val apiKey: String) {
                 delay(5_000L * attempt); continue
             }
             if (code in 200..299) {
-                val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)
-                    ?.optJSONObject("content")?.optJSONArray("parts") ?: throw ApiError(200, "Gemini returned no audio")
+                val j = JSONObject(text)
+                val cand = j.optJSONArray("candidates")?.optJSONObject(0)
+                fun why(): String {
+                    val reason = cand?.optString("finishReason").orEmpty().ifEmpty { j.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty() }
+                    val said = cand?.optJSONObject("content")?.optJSONArray("parts")?.let { ps ->
+                        (0 until ps.length()).joinToString(" ") { ps.getJSONObject(it).optString("text", "") }
+                    }.orEmpty().trim().take(120)
+                    return "no audio from $model (reason: ${reason.ifEmpty { "none given" }}${if (said.isNotEmpty()) "; it replied: $said" else ""})"
+                }
+                val parts = cand?.optJSONObject("content")?.optJSONArray("parts") ?: throw ApiError(200, why())
                 val out = java.io.ByteArrayOutputStream()
                 for (i in 0 until parts.length()) {
                     val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: parts.getJSONObject(i).optJSONObject("inline_data") ?: continue
                     out.write(Base64.decode(d.getString("data"), Base64.DEFAULT))
                 }
                 val bytes = out.toByteArray()
-                if (bytes.size < 4800) throw ApiError(200, "Gemini returned no audio")
+                if (bytes.size < 4800) throw ApiError(200, why())
                 val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                 return@withContext ShortArray(bb.remaining()).also { bb.get(it) }
             }

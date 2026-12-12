@@ -10,6 +10,8 @@ import com.dastaan.bench.director.Director
 import com.dastaan.bench.director.TaggedScript
 import com.dastaan.bench.cloud.GeminiClient
 import com.dastaan.bench.cloud.GeminiReader
+import com.dastaan.bench.cloud.GeminiQuota
+import com.dastaan.bench.cloud.GeminiVoice
 import com.dastaan.bench.director.Genre
 import com.dastaan.bench.library.Book
 import com.dastaan.bench.library.BookStore
@@ -96,7 +98,7 @@ object BookEngine {
         store = BookStore(app)
     }
 
-    private val prefs get() = app.getSharedPreferences("dastaan", 0)
+    val prefs get() = app.getSharedPreferences("dastaan", 0)
 
     /** The imported Gemma model; falls back to the one imported in Labs. */
     var modelPath: String?
@@ -246,7 +248,7 @@ object BookEngine {
                     600L to emptyList()
                 } else if (useGeminiVoice && key != null && tagged != null) {
                     update(bookId) { it.copy(stage = "Gemini is voicing page $next") }
-                    val pcm = geminiSpeak(bookId, GeminiClient(key), com.dastaan.bench.cloud.GeminiVoice.prompt(tagged!!, book.title))
+                    val pcm = geminiSpeak(bookId, GeminiClient(key), tagged!!, book.title)
                     val samples = pcm + Wav.silence(500, 24_000)
                     Wav.write(audio, Pcm(24_000, 1, samples))
                     val ms = samples.size * 1000L / 24_000
@@ -290,10 +292,6 @@ object BookEngine {
     private fun geminiDir(bookId: String) = File(store.dir(bookId), "gemini").apply { mkdirs() }
     private fun geminiFile(bookId: String, page: Int) = File(geminiDir(bookId), "p_%04d.txt".format(page))
 
-    /** Picks a model once: the user's choice, else the best one the key can use. */
-    private suspend fun model(client: GeminiClient): String =
-        geminiModel ?: client.models().firstOrNull()?.id?.also { geminiModel = it } ?: error("This API key cannot use any Gemini text model")
-
     /**
      * Tagged text of [page]. Reads a few pages per request (saves the daily request allowance) and
      * keeps Gemini's text on the tablet, so a page is never sent twice, even after Re-read.
@@ -320,87 +318,83 @@ object BookEngine {
      * Asks the chosen model; if Google says it is overloaded, tries the next best models. If every
      * model is busy, waits 2 minutes and tries again (for up to an hour) instead of stopping the book.
      */
-    /** Models that told us today that their free daily allowance is used up (or zero). */
-    private fun exhaustedToday(): MutableSet<String> {
-        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-            .apply { timeZone = java.util.TimeZone.getTimeZone("America/Los_Angeles") }.format(java.util.Date())
-        if (prefs.getString("geminiExhaustedDay", null) != today) {
-            prefs.edit().putString("geminiExhaustedDay", today).putStringSet("geminiExhausted", emptySet()).apply()
-        }
-        return prefs.getStringSet("geminiExhausted", emptySet())!!.toMutableSet()
-    }
-
-    private fun markExhausted(model: String) {
-        val set = exhaustedToday().apply { add(model) }
-        prefs.edit().putStringSet("geminiExhausted", set).apply()
-    }
+    val quota: GeminiQuota by lazy { GeminiQuota(prefs) }
+    private fun noFree(): Set<String> = prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()
+    private fun markNoFree(m: String) = prefs.edit().putStringSet("geminiNoFree", noFree() + m).apply()
+    private fun errorLog(bookId: String, line: String) =
+        runCatching { File(geminiDir(bookId), "errors.log").appendText("${java.util.Date()} $line\n") }
 
     /**
-     * Asks the chosen model first, then every other model the key can use (Flash before Pro, as the
-     * free tier mostly allows Flash). Busy models are skipped; models whose daily allowance is used
-     * up are remembered until the reset. Waits and retries if everything is only busy.
+     * One request, spread fairly over the free models (see [GeminiQuota]). Busy models are skipped;
+     * models at their daily limit are remembered until the reset; if every model is only busy, waits
+     * 2 minutes and tries again. [attempt] performs the request with the given model.
      */
-    private suspend fun askWithFallback(bookId: String, client: GeminiClient, prompt: String, jpegs: List<ByteArray>): Pair<GeminiClient.Reply, String> {
+    private suspend fun <T> withModels(
+        bookId: String, kind: String, models: suspend () -> List<String>, preferred: String?,
+        attempt: suspend (String) -> T,
+    ): Pair<T, String> {
         var round = 0
+        val problems = LinkedHashMap<String, String>()
         while (true) {
-            val all = runCatching { client.models().map { it.id } }.getOrDefault(emptyList())
-            val noFree = prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()
-            val chosen = geminiModel?.takeIf { it !in noFree } ?: all.firstOrNull { it !in noFree } ?: error("This API key cannot use any Gemini text model")
-            val rest = all.filter { it != chosen }
-            val skip = exhaustedToday() + (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet())
-            val order = (listOf(chosen) + rest).filter { it !in skip }
-            var lastDaily: GeminiClient.DailyLimit? = null
+            val all = runCatching { models() }.getOrDefault(emptyList())
+            val order = quota.order(all, preferred, noFree())
             var busy = false
             for (m in order) {
+                if (!quota.minuteOk(m)) { busy = true; continue }
+                quota.record(m)
                 try {
-                    if (m != chosen) update(bookId) { it.copy(stage = "Trying Gemini model $m") }
-                    val r = client.generate(m, prompt, jpegs)
-                    if (m != chosen) geminiModel = m      // stick with what works
-                    return r to m
-                } catch (e: GeminiClient.Busy) {
-                    busy = true; continue
-                } catch (e: GeminiClient.DailyLimit) {
-                    markExhausted(m); lastDaily = e; continue
-                } catch (e: GeminiClient.NoFreeTier) {
-                    // Never offered on this key's free tier: stop asking it.
-                    prefs.edit().putStringSet("geminiNoFree", (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()) + m).apply()
-                    if (geminiModel == m) geminiModel = null
-                    continue
+                    return attempt(m) to m
+                } catch (e: GeminiClient.Busy) { busy = true; problems[m] = "busy"
+                } catch (e: GeminiClient.DailyLimit) { quota.markFull(m); problems[m] = "daily limit reached"
+                } catch (e: GeminiClient.NoFreeTier) { markNoFree(m); problems[m] = "not in the free tier"
                 } catch (e: GeminiClient.ApiError) {
-                    if (e.code in setOf(400, 403, 404, 429)) continue else throw e
+                    problems[m] = "${e.code}: ${e.message}"; errorLog(bookId, "$kind $m ${e.code} ${e.message}")
+                    if (e.code !in setOf(200, 400, 404, 429, 500, 503)) throw e
                 }
             }
             if (!busy) {
-                val tried = exhaustedToday().joinToString(", ")
-                throw GeminiClient.DailyLimit("All Gemini models are at their free daily limit (${tried.ifEmpty { "none usable" }}). Google said: ${lastDaily?.message ?: "no model accepted the request"}")
+                val why = problems.entries.joinToString("; ") { "${it.key}: ${it.value}" }.ifEmpty { "no free $kind model is left today" }
+                if (problems.values.any { it.startsWith("200") || it.startsWith("400") }) throw GeminiClient.ApiError(200, "Gemini could not do the $kind. $why")
+                throw GeminiClient.DailyLimit("Gemini's free $kind allowance is used up for today. $why")
             }
-            round++
-            if (round >= 30) throw GeminiClient.Busy("Gemini has been busy for an hour. Please try again later.")
+            if (++round >= 30) throw GeminiClient.Busy("Gemini has been busy for an hour. Please try again later.")
             update(bookId) { it.copy(stage = "Gemini is busy · trying again in 2 minutes") }
             kotlinx.coroutines.delay(120_000)
         }
     }
 
-    /** Gemini TTS across the speech models this key may use; busy or used-up models are skipped. */
-    private suspend fun geminiSpeak(bookId: String, client: GeminiClient, prompt: String): ShortArray {
-        var round = 0
-        while (true) {
-            val skip = exhaustedToday() + (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet())
-            val models = runCatching { client.speechModels() }.getOrDefault(emptyList()).filter { it !in skip }
-            var busy = false
-            for (m in models) {
-                try {
-                    return client.speak(m, geminiVoiceName, prompt)
-                } catch (e: GeminiClient.Busy) { busy = true
-                } catch (e: GeminiClient.DailyLimit) { markExhausted(m)
-                } catch (e: GeminiClient.NoFreeTier) {
-                    prefs.edit().putStringSet("geminiNoFree", (prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()) + m).apply()
-                } catch (e: GeminiClient.ApiError) { if (e.code !in setOf(400, 404, 429)) throw e }
+    private suspend fun askWithFallback(bookId: String, client: GeminiClient, prompt: String, jpegs: List<ByteArray>): Pair<GeminiClient.Reply, String> =
+        withModels(bookId, "reading", { client.models().map { it.id } }, geminiModel) { m ->
+            update(bookId) { it.copy(stage = "Gemini ($m) is reading") }
+            client.generate(m, prompt, jpegs)
+        }
+
+    /**
+     * Voices one page. If a model returns no audio, the page is tried with a plainer prompt, and
+     * then in two halves, before giving up; the reason is kept in the book's errors.log.
+     */
+    private suspend fun geminiSpeak(bookId: String, client: GeminiClient, tagged: String, title: String): ShortArray {
+        val voices = suspend { client.speechModels() }
+        suspend fun say(prompt: String, label: String): ShortArray =
+            withModels(bookId, "voice", voices, null) { m ->
+                update(bookId) { it.copy(stage = "Gemini ($m) is voicing$label") }
+                client.speak(m, geminiVoiceName, prompt)
+            }.first
+        return try {
+            say(GeminiVoice.prompt(tagged, title), "")
+        } catch (e: GeminiClient.ApiError) {
+            errorLog(bookId, "voice rich prompt failed: ${e.message}")
+            try {
+                say(GeminiVoice.plainPrompt(TaggedScript.plainText(tagged)), " (plain)")
+            } catch (e2: GeminiClient.ApiError) {
+                errorLog(bookId, "voice plain prompt failed: ${e2.message}")
+                val lines = TaggedScript.plainText(tagged).lines()
+                val half = lines.size / 2
+                if (half == 0) throw e2
+                say(GeminiVoice.plainPrompt(lines.take(half).joinToString("\n")), " (part 1)") +
+                    Wav.silence(400, 24_000) +
+                    say(GeminiVoice.plainPrompt(lines.drop(half).joinToString("\n")), " (part 2)")
             }
-            if (!busy) throw GeminiClient.DailyLimit("The Gemini voice's free daily allowance is used up. The pages already voiced stay ready; voicing resumes after the reset.")
-            if (++round >= 30) throw GeminiClient.Busy("The Gemini voice has been busy for an hour. Please try again later.")
-            update(bookId) { it.copy(stage = "Gemini voice is busy · trying again in 2 minutes") }
-            kotlinx.coroutines.delay(120_000)
         }
     }
 
