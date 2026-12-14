@@ -47,6 +47,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val exportStatus = mutableStateOf<String?>(null)
     val exporting = mutableStateOf(false)
     val geminiVoiceName = mutableStateOf("Charon")
+    val geminiPersona = mutableStateOf("dada")
     val arabicVoice = mutableStateOf<String?>(null)
     val arabicMode = mutableStateOf(ArabicMode.ARABIC_VOICE)
     val proofread = mutableStateOf(false)
@@ -67,6 +68,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         geminiModel.value = BookEngine.geminiModel
         geminiVoice.value = BookEngine.useGeminiVoice
         geminiVoiceName.value = BookEngine.geminiVoiceName
+        geminiPersona.value = BookEngine.geminiPersona
         arabicVoice.value = BookEngine.arabicVoiceName
         arabicMode.value = BookEngine.arabicMode
         proofread.value = BookEngine.proofread
@@ -127,7 +129,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMatcha(on: Boolean) { matcha.value = on; BookEngine.useMatcha = on; if (on) setGeminiVoice(false) }
     fun setGeminiVoice(on: Boolean) { geminiVoice.value = on; BookEngine.useGeminiVoice = on }
-    fun setGeminiVoiceName(n: String) { geminiVoiceName.value = n; BookEngine.geminiVoiceName = n; setGeminiVoice(true) }
+    fun setGeminiVoiceName(n: String) { geminiVoiceName.value = n; BookEngine.geminiVoiceName = n; BookEngine.geminiVoiceOverride = true; setGeminiVoice(true) }
+    fun setGeminiPersona(id: String) { geminiPersona.value = id; BookEngine.geminiPersona = id; setGeminiVoice(true) }
     fun setUrduVoice(name: String) { urduVoice.value = name; BookEngine.urduVoiceName = name }
     fun setArabicVoice(name: String) { arabicVoice.value = name; BookEngine.arabicVoiceName = name }
     fun setArabicMode(m: ArabicMode) { arabicMode.value = m; BookEngine.arabicMode = m }

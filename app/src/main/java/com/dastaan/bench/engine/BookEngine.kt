@@ -135,6 +135,14 @@ object BookEngine {
     var geminiVoiceName: String
         get() = prefs.getString("geminiVoiceName", "Charon")!!
         set(v) { prefs.edit().putString("geminiVoiceName", v).apply() }
+    /** Narrator persona for the Gemini voice (default: Dada jaan, an elder telling the story). */
+    var geminiPersona: String
+        get() = prefs.getString("geminiPersona", "dada")!!
+        set(v) { prefs.edit().putString("geminiPersona", v).putBoolean("geminiVoiceOverride", false).apply() }
+    /** True when the user picked a specific voice instead of the persona's own. */
+    var geminiVoiceOverride: Boolean
+        get() = prefs.getBoolean("geminiVoiceOverride", false)
+        set(v) { prefs.edit().putBoolean("geminiVoiceOverride", v).apply() }
 
     /** Urdu voice: the built-in Matcha voice (default) or the phone's system voice. */
     var useMatcha: Boolean
@@ -374,26 +382,29 @@ object BookEngine {
      * then in two halves, before giving up; the reason is kept in the book's errors.log.
      */
     private suspend fun geminiSpeak(bookId: String, client: GeminiClient, tagged: String, title: String): ShortArray {
+        val persona = GeminiVoice.persona(geminiPersona)
+        val voice = geminiVoiceName.takeIf { geminiVoiceOverride } ?: persona.voice
         val voices = suspend { client.speechModels() }
-        suspend fun say(prompt: String, label: String): ShortArray =
+        suspend fun say(speech: GeminiVoice.Speech, label: String): ShortArray =
             withModels(bookId, "voice", voices, null) { m ->
                 update(bookId) { it.copy(stage = "Gemini ($m) is voicing$label") }
-                client.speak(m, geminiVoiceName, prompt)
+                client.speak(m, voice, speech)
             }.first
+        val plainText = TaggedScript.plainText(tagged)
         return try {
-            say(GeminiVoice.prompt(tagged, title), "")
+            say(GeminiVoice.speech(tagged, persona), "")
         } catch (e: GeminiClient.ApiError) {
-            errorLog(bookId, "voice rich prompt failed: ${e.message}")
+            errorLog(bookId, "voice directed request failed: ${e.message}")
             try {
-                say(GeminiVoice.plainPrompt(TaggedScript.plainText(tagged)), " (plain)")
+                say(GeminiVoice.plain(plainText, persona), " (plain)")
             } catch (e2: GeminiClient.ApiError) {
-                errorLog(bookId, "voice plain prompt failed: ${e2.message}")
-                val lines = TaggedScript.plainText(tagged).lines()
+                errorLog(bookId, "voice plain request failed: ${e2.message}")
+                val lines = plainText.lines()
                 val half = lines.size / 2
                 if (half == 0) throw e2
-                say(GeminiVoice.plainPrompt(lines.take(half).joinToString("\n")), " (part 1)") +
+                say(GeminiVoice.plain(lines.take(half).joinToString("\n"), persona), " (part 1)") +
                     Wav.silence(400, 24_000) +
-                    say(GeminiVoice.plainPrompt(lines.drop(half).joinToString("\n")), " (part 2)")
+                    say(GeminiVoice.plain(lines.drop(half).joinToString("\n"), persona), " (part 2)")
             }
         }
     }

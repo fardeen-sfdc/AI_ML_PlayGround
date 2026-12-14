@@ -74,13 +74,28 @@ class GeminiClient(private val apiKey: String) {
      * Gemini TTS: speaks [prompt] (directions + text) with a prebuilt voice.
      * Returns 16-bit mono samples at 24 kHz.
      */
-    suspend fun speak(model: String, voice: String, prompt: String): ShortArray = withContext(Dispatchers.IO) {
-        val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-            .put("generationConfig", JSONObject()
-                .put("responseModalities", JSONArray().put("AUDIO"))
-                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
-                    .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))))).toString()
+    /** Newer speech models take verbatim text with per-part style metadata (Gemini 3.8 TTS and later). */
+    fun usesSpeechMetadata(model: String) = version(model) >= 3.8
+
+    suspend fun speak(model: String, voice: String, speech: GeminiVoice.Speech): ShortArray = withContext(Dispatchers.IO) {
+        val body = if (usesSpeechMetadata(model)) {
+            val parts = JSONArray()
+            speech.lines.forEach { (text, style) ->
+                parts.put(JSONObject().put("text", text).put("speech_metadata", JSONObject().put("style", style)))
+            }
+            JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", JSONObject()
+                    .put("responseModalities", JSONArray().put("AUDIO"))
+                    .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("voice", voice)))).toString()
+        } else {
+            JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", speech.legacyPrompt)))))
+                .put("generationConfig", JSONObject()
+                    .put("responseModalities", JSONArray().put("AUDIO"))
+                    .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
+                        .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))))).toString()
+        }
         var attempt = 0
         while (true) {
             attempt++

@@ -163,10 +163,18 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                     }
                     if (vm.geminiVoice.value) {
                         Spacer(Modifier.height(10.dp))
-                        Text("Gemini narrator", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
+                        Text("Who tells the story", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            com.dastaan.bench.cloud.GeminiVoice.voices.forEach { n -> Pill(n, vm.geminiVoiceName.value == n, { vm.setGeminiVoiceName(n) }) }
+                            com.dastaan.bench.cloud.GeminiVoice.personas.forEach { p -> Pill(p.label, vm.geminiPersona.value == p.id, { vm.setGeminiPersona(p.id) }) }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Voice (optional: each storyteller already has a fitting one)", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            listOf("Algenib", "Gacrux", "Sadaltager", "Sulafat", "Vindemiatrix", "Charon", "Achird", "Zubenelgenubi").forEach { n ->
+                                Pill(n, vm.geminiVoiceName.value == n && com.dastaan.bench.engine.BookEngine.geminiVoiceOverride, { vm.setGeminiVoiceName(n) })
+                            }
                         }
                         Spacer(Modifier.height(6.dp))
                         Text("Free allowance: about 10 pages a day per Gemini speech model (around 40 pages a day in all). Voiced pages stay on the tablet.", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
