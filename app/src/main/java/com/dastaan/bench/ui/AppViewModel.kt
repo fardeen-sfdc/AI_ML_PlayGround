@@ -122,8 +122,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val c = com.dastaan.bench.cloud.GeminiClient(key)
             val ids = runCatching { c.models().map { it.id } + c.speechModels() }.getOrDefault(emptyList())
-            val skip = BookEngine.prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()
-            geminiUsage.value = BookEngine.quota.summary(ids.filter { it !in skip })
+            geminiUsage.value = BookEngine.quota.summary(ids)
         }
     }
 

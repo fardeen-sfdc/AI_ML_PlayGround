@@ -15,7 +15,7 @@ import java.util.TimeZone
  */
 class GeminiQuota(private val prefs: SharedPreferences) {
 
-    data class Usage(val model: String, val used: Int, val limit: Int)
+    data class Usage(val model: String, val used: Int, val limit: Int, val note: String? = null)
 
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("America/Los_Angeles") }.format(Date())
@@ -23,9 +23,11 @@ class GeminiQuota(private val prefs: SharedPreferences) {
     private fun load(): JSONObject {
         val j = runCatching { JSONObject(prefs.getString("geminiQuota", "{}")!!) }.getOrDefault(JSONObject())
         if (j.optString("day") != today()) {
-            val learned = j.optJSONObject("limits") ?: JSONObject()
-            return JSONObject().put("day", today()).put("used", JSONObject()).put("full", JSONObject()).put("limits", learned)
+            // Everything resets with Google's daily reset: counts, full models, skipped models, learned limits.
+            return JSONObject().put("day", today()).put("used", JSONObject()).put("full", JSONObject())
+                .put("limits", JSONObject()).put("skipped", JSONObject())
         }
+        if (!j.has("skipped")) j.put("skipped", JSONObject())
         return j
     }
 
@@ -52,7 +54,15 @@ class GeminiQuota(private val prefs: SharedPreferences) {
     @Synchronized fun used(model: String): Int = load().getJSONObject("used").optInt(model, 0)
 
     @Synchronized fun isFull(model: String): Boolean =
-        load().getJSONObject("full").optBoolean(model, false) || used(model) >= dailyLimit(model)
+        load().getJSONObject("full").optBoolean(model, false) || used(model) >= dailyLimit(model) ||
+            load().getJSONObject("skipped").has(model)
+
+    /** Skip [model] until the daily reset (never permanently), remembering Google's reason. */
+    @Synchronized fun skipToday(model: String, reason: String) {
+        val j = load(); j.getJSONObject("skipped").put(model, reason.take(160)); save(j)
+    }
+
+    @Synchronized fun skipReason(model: String): String? = load().getJSONObject("skipped").optString(model, "").ifEmpty { null }
 
     /** Call before every request: it counts even if Google refuses it. */
     @Synchronized fun record(model: String) {
@@ -67,7 +77,8 @@ class GeminiQuota(private val prefs: SharedPreferences) {
         val j = load()
         j.getJSONObject("full").put(model, true)
         val u = j.getJSONObject("used").optInt(model, 0)
-        if (u in 1 until dailyLimit(model)) j.getJSONObject("limits").put(model, u)
+        // Only trust a lower limit when it is plausible (a few requests in); never below 3.
+        if (u in 3 until dailyLimit(model)) j.getJSONObject("limits").put(model, u)
         save(j)
     }
 
@@ -95,5 +106,5 @@ class GeminiQuota(private val prefs: SharedPreferences) {
         return if (preferred != null && preferred in ranked) listOf(preferred) + (ranked - preferred) else ranked
     }
 
-    fun summary(models: List<String>): List<Usage> = models.map { Usage(it, used(it), dailyLimit(it)) }
+    fun summary(models: List<String>): List<Usage> = models.map { Usage(it, used(it), dailyLimit(it), skipReason(it)) }
 }

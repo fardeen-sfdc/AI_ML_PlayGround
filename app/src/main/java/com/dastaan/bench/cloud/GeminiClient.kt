@@ -126,7 +126,7 @@ class GeminiClient(private val apiKey: String) {
             }
             val msg = errorMessage(text)
             when {
-                code == 429 && Regex("limit:\\s*0\\b").containsMatchIn(text) -> throw NoFreeTier(msg)
+                code == 429 && isZeroFree(text) -> throw NoFreeTier(msg)
                 code == 429 && isDaily(text) -> throw DailyLimit(msg)
                 code == 429 && attempt < 3 -> delay(retryDelayMs(text) ?: (20_000L * attempt))
                 code == 503 || code == 500 -> throw Busy(msg)
@@ -158,7 +158,7 @@ class GeminiClient(private val apiKey: String) {
             if (code in 200..299) return@withContext parse(text, model)
             val msg = errorMessage(text)
             when {
-                code == 429 && Regex("limit:\\s*0\\b").containsMatchIn(text) -> throw NoFreeTier(msg)
+                code == 429 && isZeroFree(text) -> throw NoFreeTier(msg)
                 code == 429 && isDaily(text) -> throw DailyLimit(msg)
                 // Per-minute limit: wait as told (at most twice).
                 code == 429 && attempt < 3 -> delay(retryDelayMs(text) ?: (15_000L * attempt))
@@ -172,7 +172,28 @@ class GeminiClient(private val apiKey: String) {
     }
 
     /** Daily allowance used up, or a model with no free allowance at all ("limit: 0"). */
-    private fun isDaily(text: String) = text.contains("PerDay", ignoreCase = true) || text.contains("per day", ignoreCase = true)
+    /** quotaIds of the violated limits, from the structured error details. */
+    private fun violatedQuotas(text: String): List<String> = runCatching {
+        val det = JSONObject(text).getJSONObject("error").optJSONArray("details") ?: JSONArray()
+        val ids = ArrayList<String>()
+        for (i in 0 until det.length()) {
+            val v = det.getJSONObject(i).optJSONArray("violations") ?: continue
+            for (k in 0 until v.length()) ids += v.getJSONObject(k).optString("quotaId")
+        }
+        ids
+    }.getOrDefault(emptyList())
+
+    private fun isDaily(text: String): Boolean {
+        val ids = violatedQuotas(text)
+        return if (ids.isNotEmpty()) ids.any { "PerDay" in it } else text.contains("per day", ignoreCase = true)
+    }
+
+    /** A free-tier quota of zero for this model (e.g. Pro on a free key): only from the violated free-tier quota. */
+    private fun isZeroFree(text: String): Boolean {
+        val ids = violatedQuotas(text)
+        return ids.isNotEmpty() && ids.all { "FreeTier" in it } && Regex("limit:\\s*0\\b").containsMatchIn(text) &&
+            !text.contains("PerMinute", ignoreCase = true)
+    }
 
     private fun retryDelayMs(text: String): Long? =
         Regex("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.let { (it * 1000).toLong() + 1_000 }

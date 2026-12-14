@@ -99,7 +99,8 @@ fun SetupScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         Text("Used today (free allowance, resets 1:30 pm India time)", color = DS.TextDim, style = MaterialTheme.typography.bodySmall)
                         vm.geminiUsage.value.forEach { u ->
-                            Text("${u.model}   ${u.used} / ${u.limit}", color = if (u.used >= u.limit) DS.Amber else DS.Text, style = MaterialTheme.typography.bodySmall)
+                            Text("${u.model}   ${u.used} / ${u.limit}" + (u.note?.let { "   · skipped today: $it" } ?: ""),
+                                color = if (u.used >= u.limit || u.note != null) DS.Amber else DS.Text, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

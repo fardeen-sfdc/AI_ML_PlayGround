@@ -327,8 +327,9 @@ object BookEngine {
      * model is busy, waits 2 minutes and tries again (for up to an hour) instead of stopping the book.
      */
     val quota: GeminiQuota by lazy { GeminiQuota(prefs) }
-    private fun noFree(): Set<String> = prefs.getStringSet("geminiNoFree", emptySet()) ?: emptySet()
-    private fun markNoFree(m: String) = prefs.edit().putStringSet("geminiNoFree", noFree() + m).apply()
+    // Old builds kept a permanent "no free tier" list that wrongly grew from per-minute refusals: drop it.
+    private fun noFree(): Set<String> { prefs.edit().remove("geminiNoFree").remove("geminiExhausted").apply(); return emptySet() }
+    private fun markNoFree(m: String, why: String) = quota.skipToday(m, "no free allowance today: $why")
     private fun errorLog(bookId: String, line: String) =
         runCatching { File(geminiDir(bookId), "errors.log").appendText("${java.util.Date()} $line\n") }
 
@@ -354,9 +355,10 @@ object BookEngine {
                     return attempt(m) to m
                 } catch (e: GeminiClient.Busy) { busy = true; problems[m] = "busy"
                 } catch (e: GeminiClient.DailyLimit) { quota.markFull(m); problems[m] = "daily limit reached"
-                } catch (e: GeminiClient.NoFreeTier) { markNoFree(m); problems[m] = "not in the free tier"
+                } catch (e: GeminiClient.NoFreeTier) { markNoFree(m, e.message ?: ""); problems[m] = "no free allowance today"
                 } catch (e: GeminiClient.ApiError) {
                     problems[m] = "${e.code}: ${e.message}"; errorLog(bookId, "$kind $m ${e.code} ${e.message}")
+                    if (e.code in setOf(400, 404)) quota.skipToday(m, "${e.code}: ${e.message}")
                     if (e.code !in setOf(200, 400, 404, 429, 500, 503)) throw e
                 }
             }
